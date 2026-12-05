@@ -8,6 +8,7 @@ bu yüzden biçim ve akış testleri için yeterlidir.
 from __future__ import annotations
 
 import io
+import json
 
 import numpy as np
 import pytest
@@ -47,20 +48,25 @@ def toy_embeddings():
 
 @pytest.fixture(scope="session")
 def make_bundle(tmp_path_factory, backbone_state, toy_embeddings):
-    """make_bundle(model_name) -> küçük, gerçek biçimde bir model paketinin yolu."""
+    """make_bundle(model_name, params=None) -> küçük, gerçek biçimde bir model paketinin yolu.
+
+    Olasılıkları sabit bir paket için: make_bundle("dummy", {"strategy": "uniform"}) her
+    sınıfa 1/3 verir (çekimser), {"strategy": "constant", "constant": 0} hep "healthy" der.
+    """
     X, y = toy_embeddings
     cache = {}
 
-    def _make(model_name: str = "logreg"):
-        if model_name not in cache:
-            params = TINY_PARAMS[model_name]
+    def _make(model_name: str = "logreg", params: dict | None = None):
+        params = dict(params if params is not None else TINY_PARAMS[model_name])
+        key = (model_name, json.dumps(params, sort_keys=True))
+        if key not in cache:
             pipeline = build_model(model_name, dict(params), n_jobs=1).fit(X, y)
             path = tmp_path_factory.mktemp("bundles") / f"test_{model_name}.joblib"
-            cache[model_name] = save_bundle(
+            cache[key] = save_bundle(
                 path, pipeline, model_name, params, purpose="test", trained_on="synthetic",
                 n_samples=len(y), backbone_state=backbone_state,
             )
-        return cache[model_name]
+        return cache[key]
 
     return _make
 

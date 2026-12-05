@@ -18,8 +18,9 @@ zeytingoz/
 ├── docs/                 ekip rehberleri, ön işleme dokümanı ve şeması
 ├── results/              deney logları ve grafikler
 ├── notebooks/            EDA ve analiz notebook'ları
-├── app/                  Streamlit uygulaması
-└── models/               kaydedilen modeller (repoya girmez)
+├── app/                  Streamlit uygulaması ve örnek görüntüler
+├── api/                  FastAPI tahmin servisi
+└── models/               model paketleri (.joblib, repoya girmez)
 ```
 
 ## Kurulum
@@ -187,6 +188,27 @@ curl -F "file=@app/examples/healthy.jpg;type=image/jpeg" http://127.0.0.1:8000/p
 
 Hata kodları: 400 boş dosya, 413 10 MB'tan büyük, 415 içerik türü `image/*` değil,
 422 görüntü bozuk / okunamıyor, 503 model yok.
+
+### Arayüz (Streamlit)
+
+```bash
+streamlit run app/streamlit_app.py        # http://localhost:8501
+```
+
+Uygulama modeli doğrudan çağırır (API'nin açık olması gerekmez). Sekmeler:
+
+| Sekme | İçerik |
+|---|---|
+| Teşhis | Dosya yükleme, kamera, "Örnek görüntüyle dene"; olasılık çubukları ve güven skoru. Güven `config.ABSTAIN_THRESHOLD` (geçici olarak 0,60) altındaysa "Emin değilim" uyarısı ve en olası iki sınıf. Grad-CAM ve bakım önerisi (`app/recommendations.json`) için ayrılmış alanlar. |
+| Model Karşılaştırma ve HPO Laboratuvarı | `results/*_results.csv` varsa en iyi skor tablosu ve "o ana kadarki en iyi skor" eğrisi |
+| Model Kartı | `app/model_card.md` ve yüklü model paketinin bilgileri |
+
+**Örnek görüntüler** (`app/examples/`) şimdilik her sınıftan birer tane. `splits.csv`
+gelince **test bölmesinden yeniden seçilecek**, böylece demoda son model bu
+görüntüleri eğitimde görmemiş olur (ayrıntı: `app/examples/README.md`).
+
+Streamlit kurulu paketleri (`zeytingoz`) yalnızca açılışta yükler; `src/` altında
+değişiklik yaptıysanız uygulamayı yeniden başlatın.
 
 ## Testler ve görselleştirme
 

@@ -49,6 +49,7 @@ MODEL_CACHE_DIR = MODELS_DIR / "cache"  # URL'den indirilen paketler
 # Güven bu eşiğin altındaysa uygulama "Emin değilim" der. GEÇİCİ değer: kalibrasyon
 # görevinde val bölmesinden seçilecek.
 ABSTAIN_THRESHOLD = 0.60
+MAX_UPLOAD_MB = 10  # API ve Streamlit için en büyük görüntü dosyası; telefon fotoğrafları genelde 2-6 MB
 
 
 def embeddings_path(backbone: str = BACKBONE) -> Path:

@@ -29,7 +29,7 @@ from zeytingoz.inference import Predictor, default_model_source
 
 log = logging.getLogger("uvicorn.error")
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB; telefon fotoğrafları genelde 2-6 MB
+MAX_UPLOAD_BYTES = config.MAX_UPLOAD_MB * 1024 * 1024
 
 
 class Prediction(BaseModel):
