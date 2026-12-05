@@ -1,0 +1,12 @@
+{
+  "backbone": "efficientnet_b0",
+  "weights_url": "https://github.com/rwightman/pytorch-image-models/releases/download/v0.1-weights/efficientnet_b0_ra-3dd342df.pth",
+  "img_size": 224,
+  "n_images": 3306,
+  "dim": 1280,
+  "seconds": 110.1,
+  "device": "cpu",
+  "torch": "2.15.0+cu132",
+  "timm": "1.0.31",
+  "python": "3.13.18"
+}

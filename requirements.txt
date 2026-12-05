@@ -1,0 +1,11 @@
+numpy>=1.26
+pandas>=2.1
+pillow>=10.0
+scipy>=1.11
+scikit-learn>=1.4
+torch>=2.2
+torchvision>=0.17
+timm>=0.9.16
+optuna>=3.5
+matplotlib>=3.8
+streamlit>=1.35

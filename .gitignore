@@ -1,0 +1,24 @@
+# Ham görüntüler ve modeller repoya girmez
+data/raw/
+data/field/
+models/
+*.rar
+
+# data/processed/ repoda: manifest, splits ve embedding'ler (~17 MB) ikimizde de aynı olsun
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Editör / işletim sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Streamlit
+.streamlit/secrets.toml
