@@ -56,7 +56,13 @@ def main() -> None:
     args = parser.parse_args()
 
     raw_dir: Path = args.raw_dir.resolve()
-    files = sorted(p for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
+    # Sıralama metin üzerinden: Windows'ta Path karşılaştırması büyük/küçük harfe duyarsız
+    # ("test" < "Train1"), Linux'ta duyarlı. Path ile sıralarsak kopyalardan hangisinin
+    # is_primary olacağı işletim sistemine göre değişir.
+    files = sorted(
+        (p for p in raw_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS),
+        key=lambda p: p.relative_to(raw_dir).as_posix(),
+    )
     if not files:
         sys.exit(f"{raw_dir} altında görüntü bulunamadı. README'deki 'Veriyi hazırlama' adımına bakın.")
 

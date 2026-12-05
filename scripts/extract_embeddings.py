@@ -22,26 +22,14 @@ import numpy as np
 import pandas as pd
 import timm
 import torch
-from PIL import Image, ImageOps
 from torch.utils.data import DataLoader, Dataset
-from torchvision import transforms
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
+from zeytingoz.features import build_transform, create_backbone, embed_batch, preprocess  # noqa: E402
 from zeytingoz.utils import get_device, get_logger, set_seed  # noqa: E402
 
 log = get_logger()
-
-
-def build_transform() -> transforms.Compose:
-    # Kırpma yok: yaprağın kenarındaki lekeler kaybolmasın diye tüm görüntü 224x224'e ölçeklenir.
-    return transforms.Compose(
-        [
-            transforms.Resize((config.IMG_SIZE, config.IMG_SIZE), interpolation=transforms.InterpolationMode.BICUBIC),
-            transforms.ToTensor(),
-            transforms.Normalize(config.IMAGENET_MEAN, config.IMAGENET_STD),
-        ]
-    )
 
 
 class LeafDataset(Dataset):
@@ -52,17 +40,8 @@ class LeafDataset(Dataset):
         return len(self.paths)
 
     def __getitem__(self, i: int) -> torch.Tensor:
-        with Image.open(self.raw_dir / self.paths[i]) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")  # telefon fotoğraflarının yönünü düzelt
-            return self.transform(im)
-
-
-def load_backbone(device: torch.device) -> torch.nn.Module:
-    model = timm.create_model(config.BACKBONE, pretrained=False)
-    state = torch.hub.load_state_dict_from_url(config.BACKBONE_WEIGHTS_URL, map_location="cpu", progress=True)
-    model.load_state_dict(state, strict=True)
-    model.reset_classifier(0)  # sınıflandırıcıyı kaldır -> global pooling çıktısı (1280)
-    return model.eval().to(device)
+        # Ön işleme (EXIF, RGB, 224x224 bicubic, ImageNet normalizasyonu) uygulamayla ortak.
+        return preprocess(self.raw_dir / self.paths[i], self.transform)
 
 
 def near_duplicate_groups(X: np.ndarray, threshold: float) -> np.ndarray:
@@ -97,7 +76,7 @@ def main() -> None:
 
     device = get_device()
     log.info(f"Cihaz: {device} | tekil görüntü: {len(index)} | omurga: {config.BACKBONE}")
-    model = load_backbone(device)
+    model = create_backbone(device=device)
 
     loader = DataLoader(
         LeafDataset(index["path"].tolist(), args.raw_dir.resolve(), build_transform()),
@@ -107,11 +86,10 @@ def main() -> None:
     )
 
     feats, start = [], time.perf_counter()
-    with torch.inference_mode():
-        for b, batch in enumerate(loader, 1):
-            feats.append(model(batch.to(device)).float().cpu().numpy())
-            if b % 10 == 0 or b == len(loader):
-                log.info(f"  {b}/{len(loader)} batch")
+    for b, batch in enumerate(loader, 1):
+        feats.append(embed_batch(model, batch))
+        if b % 10 == 0 or b == len(loader):
+            log.info(f"  {b}/{len(loader)} batch")
     elapsed = time.perf_counter() - start
 
     X = np.concatenate(feats).astype(np.float32)
