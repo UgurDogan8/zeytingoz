@@ -7,8 +7,12 @@ bu yüzden biçim ve akış testleri için yeterlidir.
 """
 from __future__ import annotations
 
+import hashlib
+import http.server
 import io
 import json
+import threading
+import types
 
 import numpy as np
 import pytest
@@ -78,3 +82,57 @@ def jpeg_bytes():
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
     return buf.getvalue()
+
+
+# --- Gizli repodaki GitHub Release'in taklidi ---------------------------------------
+FAKE_GITHUB_TOKEN = "test-token-123"
+
+
+@pytest.fixture
+def fake_github(make_bundle, monkeypatch):
+    """GitHub API'sini taklit eder: tag -> asset kimliği -> 302 ile başka host'taki depolamaya."""
+    from zeytingoz import inference
+
+    payload = make_bundle("logreg").read_bytes()
+    seen = {"storage_auth": None, "calls": []}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body=b"", headers=None):
+            self.send_response(code)
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            seen["calls"].append(self.path)
+            authed = self.headers.get("Authorization") == f"Bearer {FAKE_GITHUB_TOKEN}"
+            port = self.server.server_port
+            if self.path == "/repos/o/r/releases/tags/model-dev":
+                if not authed:
+                    return self._send(404)
+                assets = [{"name": "dev_m.joblib", "url": f"http://127.0.0.1:{port}/repos/o/r/releases/assets/7"}]
+                return self._send(200, json.dumps({"assets": assets}).encode())
+            if self.path == "/repos/o/r/releases/assets/7":
+                if not authed or self.headers.get("Accept") != "application/octet-stream":
+                    return self._send(404)
+                # imzalı depolama adresine yönlendirme: farklı host adı (localhost)
+                return self._send(302, headers={"Location": f"http://localhost:{port}/storage/dev_m.joblib"})
+            if self.path == "/storage/dev_m.joblib":
+                seen["storage_auth"] = self.headers.get("Authorization")
+                return self._send(200, payload)
+            return self._send(404)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(inference, "GITHUB_API", f"http://127.0.0.1:{server.server_port}")
+    yield types.SimpleNamespace(
+        digest=hashlib.sha256(payload).hexdigest(), seen=seen, token=FAKE_GITHUB_TOKEN,
+        url="https://github.com/o/r/releases/download/model-dev/dev_m.joblib",
+    )
+    server.shutdown()
+    server.server_close()

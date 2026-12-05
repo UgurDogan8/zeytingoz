@@ -30,12 +30,14 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import re
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
 import joblib
 import numpy as np
+import requests
 import sklearn
 import timm
 import torch
@@ -45,11 +47,19 @@ from .features import ImageSource, create_backbone, download_backbone_weights, e
 
 BUNDLE_FORMAT = 1
 RESULT_KEYS = ("label", "label_tr", "probabilities", "confidence")
+GITHUB_API = "https://api.github.com"
+_RELEASE_URL = re.compile(
+    r"^https://github\.com/(?P<repo>[^/]+/[^/]+)/releases/download/(?P<tag>[^/]+)/(?P<asset>[^/]+)$"
+)
 
 
 def default_model_source() -> str:
-    """Ortam değişkeni (ZEYTINGOZ_MODEL) verilmişse o, yoksa geçici geliştirme modeli."""
-    return os.environ.get(config.MODEL_ENV_VAR) or str(config.DEV_MODEL_PATH)
+    """Yüklenecek paket: ZEYTINGOZ_MODEL > yerel geliştirme modeli > GitHub Release (deploy)."""
+    if os.environ.get(config.MODEL_ENV_VAR):
+        return os.environ[config.MODEL_ENV_VAR]
+    if config.DEV_MODEL_PATH.exists():
+        return str(config.DEV_MODEL_PATH)
+    return config.model_release_url()
 
 
 def is_url(source) -> bool:
@@ -64,22 +74,79 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch_bundle(url: str, cache_dir: Path | None = None, sha256: str | None = None) -> Path:
+def _parse_release_url(url: str) -> tuple[str, str, str] | None:
+    """https://github.com/<sahip>/<repo>/releases/download/<tag>/<dosya> -> (sahip/repo, tag, dosya)."""
+    m = _RELEASE_URL.match(url)
+    return (m["repo"], m["tag"], m["asset"]) if m else None
+
+
+def _download(url: str, dest: Path, headers: dict, sha256: str | None) -> None:
+    """Akış hâlinde geçici dosyaya indirir, özeti doğrular, sonra yerine taşır.
+
+    requests başka bir sunucuya yönlendirildiğinde Authorization başlığını düşürür;
+    GitHub asset'leri imzalı bir depolama adresine yönlendirdiği için bu önemli.
+    """
+    tmp = dest.with_name(dest.name + ".part")
+    h = hashlib.sha256()
+    try:
+        with requests.get(url, headers=headers, stream=True, timeout=60) as r:
+            if r.status_code == 404 and "Authorization" not in headers:
+                raise RuntimeError(
+                    f"İndirilemedi (404): {url}. Repo gizliyse {config.GITHUB_TOKEN_KEY} gerekir "
+                    "(Streamlit secrets veya ortam değişkeni)."
+                )
+            r.raise_for_status()
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1 << 20):
+                    f.write(chunk)
+                    h.update(chunk)
+        if sha256 and h.hexdigest() != sha256:
+            raise ValueError(f"İndirilen paketin sha256 özeti beklenenle uyuşmuyor: {url}")
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _github_asset_api_url(repo: str, tag: str, asset: str, headers: dict) -> str:
+    """Gizli repoda Release dosyası yalnızca API'den iner: önce tag'den asset kimliği bulunur."""
+    r = requests.get(f"{GITHUB_API}/repos/{repo}/releases/tags/{tag}", headers=headers, timeout=30)
+    if r.status_code in (401, 403, 404):
+        raise RuntimeError(
+            f"GitHub Release okunamadı ({r.status_code}): {repo}@{tag}. Token'ın bu repoda "
+            "'Contents: Read-only' izni olduğunu ve süresinin dolmadığını kontrol edin."
+        )
+    r.raise_for_status()
+    for item in r.json().get("assets", []):
+        if item["name"] == asset:
+            return item["url"]
+    raise RuntimeError(f"Release {repo}@{tag} içinde {asset} yok.")
+
+
+def fetch_bundle(url: str, cache_dir: Path | None = None, sha256: str | None = None, token: str | None = None) -> Path:
     """URL'deki paketi önbelleğe indirir (zaten varsa tekrar indirmez) ve yerel yolunu döndürür.
 
     Önbellek dosya adı URL'nin özetini içerir; aynı adlı iki farklı URL çakışmaz.
     sha256 verilirse hem yeni indirilen hem önbellekteki dosya doğrulanır.
+    token verilir ve URL bir GitHub Release adresiyse dosya GitHub API'sinden indirilir
+    (gizli repo). Token hiçbir yere yazılmaz.
     """
     cache_dir = Path(cache_dir or config.MODEL_CACHE_DIR)
     name = Path(urlparse(url).path).name or "model.joblib"
     dest = cache_dir / f"{hashlib.sha256(url.encode()).hexdigest()[:10]}_{name}"
-    if not dest.exists():
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        # Geçici dosyaya indirip sonra taşır: yarım kalan indirme önbelleği bozmaz.
-        torch.hub.download_url_to_file(url, str(dest), hash_prefix=sha256, progress=True)
-    elif sha256 and _sha256(dest) != sha256:
-        dest.unlink()
-        raise ValueError(f"Önbellekteki paketin sha256 özeti beklenenle uyuşmuyor, silindi: {dest}")
+    if dest.exists():
+        if sha256 and _sha256(dest) != sha256:
+            dest.unlink()
+            raise ValueError(f"Önbellekteki paketin sha256 özeti beklenenle uyuşmuyor, silindi: {dest}")
+        return dest
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    release = _parse_release_url(url)
+    if token and release:
+        auth = {"Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28"}
+        api_url = _github_asset_api_url(*release, headers={**auth, "Accept": "application/vnd.github+json"})
+        _download(api_url, dest, {**auth, "Accept": "application/octet-stream"}, sha256)
+    else:
+        _download(url, dest, {}, sha256)
     return dest
 
 
@@ -145,13 +212,21 @@ class Predictor:
         source: str | Path | None = None,
         *,
         sha256: str | None = None,
+        token: str | None = None,
         cache_dir: Path | None = None,
         device: str | torch.device = "cpu",
     ) -> "Predictor":
-        """Paketi yerel yoldan veya URL'den yükler. source verilmezse default_model_source()."""
+        """Paketi yerel yoldan veya URL'den yükler. source verilmezse default_model_source().
+
+        config.MODEL_RELEASE'teki adres yüklenirken sha256 oradan alınır (doğrulama her zaman açık).
+        token verilmezse GITHUB_TOKEN ortam değişkenine bakılır.
+        """
         source = str(source or default_model_source())
+        if sha256 is None and source == config.model_release_url():
+            sha256 = config.MODEL_RELEASE["sha256"]
         if is_url(source):
-            path = fetch_bundle(source, cache_dir=cache_dir, sha256=sha256)
+            token = token or os.environ.get(config.GITHUB_TOKEN_KEY) or None
+            path = fetch_bundle(source, cache_dir=cache_dir, sha256=sha256, token=token)
         else:
             path = Path(source)
             if not path.exists():

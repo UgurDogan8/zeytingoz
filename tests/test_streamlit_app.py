@@ -59,6 +59,24 @@ def test_low_confidence_abstains_and_shows_top_two(make_bundle, monkeypatch, no_
     assert "öneri gösterilmiyor" in _texts(at.info)
 
 
+def test_app_reads_github_token_from_secrets(fake_github, monkeypatch, tmp_path, no_results):
+    """Deploy senaryosu: model gizli Release'ten iner, token yalnızca st.secrets'ta."""
+    import streamlit as st
+
+    st.cache_resource.clear()  # başka testin önbelleğe aldığı model kullanılmasın
+    monkeypatch.setenv(config.MODEL_ENV_VAR, fake_github.url)
+    monkeypatch.delenv(config.GITHUB_TOKEN_KEY, raising=False)
+    monkeypatch.setattr(config, "MODEL_CACHE_DIR", tmp_path / "cache")
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT)
+    at.secrets[config.GITHUB_TOKEN_KEY] = fake_github.token
+    at.run()
+    assert not at.exception
+    assert not at.error, _texts(at.error)
+    assert "/repos/o/r/releases/assets/7" in fake_github.seen["calls"]
+    assert fake_github.seen["storage_auth"] is None
+    st.cache_resource.clear()
+
+
 def test_missing_model_shows_error_not_crash(tmp_path, monkeypatch, no_results):
     monkeypatch.setenv(config.MODEL_ENV_VAR, str(tmp_path / "yok.joblib"))
     at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()

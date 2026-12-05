@@ -1,0 +1,19 @@
+# Streamlit Community Cloud için bağımlılıklar (YEREL KURULUM İÇİN DEĞİL).
+#
+# Community Cloud bağımlılık dosyasını önce giriş dosyasının klasöründe (app/), sonra repo
+# kökünde arar; bu dosya bulunduğu için kökteki requirements.txt deploy'da okunmaz.
+#
+# Python 3.12 + Linux x86_64'e özeldir: torch'un küçük CPU sürümü doğrudan wheel adresiyle
+# verilir (PyTorch CPU index'i --extra-index-url ile eklenirse uv, requests gibi paketleri de
+# o index'ten çözmeye çalışıp başarısız oluyor). Deploy ayarlarında Python 3.12 seçilmeli.
+#
+# scikit-learn sürümü model paketini üreten sürümle aynı olmalı (joblib/pickle uyumu).
+torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision==0.29.2
+timm==1.0.31
+numpy==2.5.5
+pandas==3.1.2
+pillow==13.0.0
+scikit-learn==1.9.1
+streamlit==1.68.0
+requests==2.34.2

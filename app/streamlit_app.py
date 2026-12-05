@@ -10,10 +10,16 @@ Streamlit Community Cloud'a tek başına çıkabilir.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import streamlit as st
 from PIL import Image
+
+try:
+    import zeytingoz  # noqa: F401  (yerelde `pip install -e .` ile kurulu)
+except ModuleNotFoundError:  # Streamlit Community Cloud: paket kurulmaz, kaynak klasöründen yüklenir
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from zeytingoz import config
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
@@ -36,9 +42,18 @@ def pct(p: float) -> str:
     return f"%{p * 100:.1f}".replace(".", ",")
 
 
+def github_token() -> str | None:
+    """Gizli repodaki Release için token: Streamlit secrets (deploy) ya da GITHUB_TOKEN ortam değişkeni."""
+    try:
+        return st.secrets.get(config.GITHUB_TOKEN_KEY)
+    except Exception:  # secrets.toml hiç yoksa Streamlit hata fırlatır
+        return None
+
+
 @st.cache_resource(show_spinner="Model yükleniyor...")
 def get_predictor(source: str) -> Predictor:
-    return Predictor.load(source)
+    # Token önbellek anahtarına girmesin diye burada okunur.
+    return Predictor.load(source, token=github_token())
 
 
 @st.cache_data

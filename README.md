@@ -210,6 +210,41 @@ görüntüleri eğitimde görmemiş olur (ayrıntı: `app/examples/README.md`).
 Streamlit kurulu paketleri (`zeytingoz`) yalnızca açılışta yükler; `src/` altında
 değişiklik yaptıysanız uygulamayı yeniden başlatın.
 
+### Deploy (Streamlit Community Cloud)
+
+| Ayar | Değer |
+|---|---|
+| Ana dosya | `app/streamlit_app.py` |
+| Python | 3.12 (deploy'dan sonra değiştirilemez) |
+| Bağımlılıklar | `app/requirements.txt` (Community Cloud önce giriş dosyasının klasörüne bakar) |
+| Secrets | `.streamlit/secrets.toml.example` şablonu: `GITHUB_TOKEN` |
+
+- **İki requirements dosyası:** Kökteki `requirements.txt` yerel geliştirme içindir
+  (tam torch, optuna, fastapi, pytest). `app/requirements.txt` yalnızca uygulamanın
+  ihtiyacını içerir ve torch'un **CPU sürümünü** (Linux, Python 3.12 wheel'i) kullanır.
+- **Paket kurulumu yok:** Community Cloud `pip install -e .` çalıştırmaz; uygulama
+  `zeytingoz`'u bulamazsa `src/` klasörünü `sys.path`'e ekler.
+- **Model dosyası repoda değil**, GitHub Release'te durur. Adresi ve sha256 özeti
+  tek yerde: `config.MODEL_RELEASE`. Uygulama paketi oradan indirir, özeti doğrular ve
+  `models/cache/` altında önbelleğe alır. Repo gizli olduğu için indirme GitHub API'si
+  üzerinden `GITHUB_TOKEN` ile yapılır (fine-grained, yalnızca bu repo, Contents: Read-only).
+  Token yalnızca Streamlit secrets'ta durur; repoya girmez.
+- Hangi paketin yükleneceği: `ZEYTINGOZ_MODEL` > yerel `models/dev_logreg.joblib` > Release.
+
+Modeli değiştirmek (ör. en iyi model belli olunca):
+```bash
+gh release create model-v1 models/model_v1.joblib --title "Model v1"
+python -c "from zeytingoz.inference import _sha256; print(_sha256('models/model_v1.joblib'))"
+# config.MODEL_RELEASE içinde tag, asset ve sha256'yı güncelleyip commit'leyin
+```
+
+Release'teki modeli yerelde denemek (token'ı ekrana yazdırmadan, `gh` oturumuyla):
+```powershell
+$env:GITHUB_TOKEN = gh auth token
+python -c "from zeytingoz import config; from zeytingoz.inference import Predictor; print(Predictor.load(config.model_release_url()).predict('app/examples/healthy.jpg'))"
+Remove-Item Env:GITHUB_TOKEN
+```
+
 ## Testler ve görselleştirme
 
 ```bash

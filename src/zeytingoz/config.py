@@ -46,10 +46,26 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 MODEL_ENV_VAR = "ZEYTINGOZ_MODEL"
 DEV_MODEL_PATH = MODELS_DIR / "dev_logreg.joblib"
 MODEL_CACHE_DIR = MODELS_DIR / "cache"  # URL'den indirilen paketler
+# Deploy'da kullanılan paket: GitHub Release'teki dosya ve sha256 özeti TEK BURADA.
+# Model değişince yeni dosyayı Release'e yükleyip yalnızca bu sözlüğü güncelleyin.
+MODEL_RELEASE = {
+    "repo": "UgurDogan8/zeytingoz",
+    "tag": "model-dev",
+    "asset": "dev_logreg.joblib",
+    "sha256": "db316bf9cdd0d15c9385f9241e2280aeb3402e957eff7f79a003c6e3fa7a8d56",
+}
+# Repo gizli olduğu için Release dosyası token'la indirilir (Streamlit secrets veya ortam değişkeni).
+GITHUB_TOKEN_KEY = "GITHUB_TOKEN"
 # Güven bu eşiğin altındaysa uygulama "Emin değilim" der. GEÇİCİ değer: kalibrasyon
 # görevinde val bölmesinden seçilecek.
 ABSTAIN_THRESHOLD = 0.60
 MAX_UPLOAD_MB = 10  # API ve Streamlit için en büyük görüntü dosyası; telefon fotoğrafları genelde 2-6 MB
+
+
+def model_release_url(release: dict | None = None) -> str:
+    # Varsayılanı çağrı anında oku (tanım anında bağlanan varsayılan, sonradan değişen sözlüğü görmez).
+    r = release or MODEL_RELEASE
+    return f"https://github.com/{r['repo']}/releases/download/{r['tag']}/{r['asset']}"
 
 
 def embeddings_path(backbone: str = BACKBONE) -> Path:

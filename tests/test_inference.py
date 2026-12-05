@@ -113,15 +113,27 @@ def test_load_from_url_downloads_once_and_verifies_hash(http_server, tmp_path, j
     Predictor.load(url, cache_dir=cache, sha256=digest)  # ikinci kez: önbellekten
     assert cached[0].stat().st_mtime_ns == mtime
 
-    with pytest.raises(RuntimeError):  # torch: indirilen dosyanın özeti uyuşmazsa
+    with pytest.raises(ValueError, match="sha256"):  # indirilen dosyanın özeti uyuşmazsa
         Predictor.load(url, cache_dir=tmp_path / "cache2", sha256="f" * 64)
+    assert not any((tmp_path / "cache2").iterdir())  # yarım / hatalı dosya önbellekte kalmaz
 
 
-def test_default_model_source_env_override(monkeypatch):
+def test_default_model_source_order(monkeypatch, tmp_path):
     monkeypatch.delenv(config.MODEL_ENV_VAR, raising=False)
-    assert default_model_source() == str(config.DEV_MODEL_PATH)
+    dev = tmp_path / "dev_logreg.joblib"
+    monkeypatch.setattr(config, "DEV_MODEL_PATH", dev)
+    assert default_model_source() == config.model_release_url()  # yerel model yok -> Release
+    dev.write_bytes(b"x")
+    assert default_model_source() == str(dev)  # yerel geliştirme modeli varsa o
     monkeypatch.setenv(config.MODEL_ENV_VAR, "https://example.com/m.joblib")
-    assert default_model_source() == "https://example.com/m.joblib"
+    assert default_model_source() == "https://example.com/m.joblib"  # ortam değişkeni hepsinden önce
+
+
+def test_model_release_config_is_consistent():
+    url = config.model_release_url()
+    assert url.startswith("https://github.com/") and url.endswith("/" + config.MODEL_RELEASE["asset"])
+    assert len(config.MODEL_RELEASE["sha256"]) == 64
+    assert "dev" in config.MODEL_RELEASE["asset"]  # geçici model; gerçeği gelince değişecek
 
 
 def test_uncertainty_and_top_k():
@@ -129,3 +141,35 @@ def test_uncertainty_and_top_k():
     assert is_uncertain(r)  # 0.5 < 0.60
     assert not is_uncertain({**r, "confidence": config.ABSTAIN_THRESHOLD})  # eşik dahil -> normal sonuç
     assert top_k(r) == [("healthy", 0.5), ("aculus_olearius", 0.3)]
+
+
+# --- Gizli repodan GitHub Release indirme (fake_github: conftest.py) -------------------
+
+
+def test_private_release_download_with_token(fake_github, tmp_path, jpeg_bytes):
+    digest, seen = fake_github.digest, fake_github.seen
+    predictor = Predictor.load(fake_github.url, token=fake_github.token, sha256=digest, cache_dir=tmp_path)
+    assert_valid_result(predictor.predict(jpeg_bytes))
+    assert seen["calls"][:2] == ["/repos/o/r/releases/tags/model-dev", "/repos/o/r/releases/assets/7"]
+    assert seen["storage_auth"] is None  # token yönlendirilen depolama adresine gitmez
+
+
+def test_private_release_token_from_env(fake_github, tmp_path, monkeypatch):
+    digest = fake_github.digest
+    monkeypatch.setenv(config.GITHUB_TOKEN_KEY, fake_github.token)
+    assert Predictor.load(fake_github.url, sha256=digest, cache_dir=tmp_path).model_name == "logreg"
+
+
+def test_private_release_bad_token_gives_clear_error(fake_github, tmp_path):
+    digest = fake_github.digest
+    with pytest.raises(RuntimeError, match="Contents: Read-only") as exc:
+        Predictor.load(fake_github.url, token="yanlis-token", sha256=digest, cache_dir=tmp_path)
+    assert "yanlis-token" not in str(exc.value)  # token hata mesajına sızmaz
+
+
+def test_release_url_uses_configured_sha256(fake_github, tmp_path, monkeypatch):
+    digest = fake_github.digest
+    monkeypatch.setattr(config, "MODEL_RELEASE", {"repo": "o/r", "tag": "model-dev", "asset": "dev_m.joblib",
+                                                  "sha256": "0" * 64})
+    with pytest.raises(ValueError, match="sha256"):  # config'teki özet uyuşmuyor -> reddedilir
+        Predictor.load(fake_github.url, token=fake_github.token, cache_dir=tmp_path)
