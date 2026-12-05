@@ -40,6 +40,17 @@ IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
+# --- Tahmin (uygulama / API) ----------------------------------------------
+# Hangi model paketinin yükleneceği: yerel yol veya URL (ör. GitHub Release).
+# Ortam değişkeni ile değiştirilir; verilmezse geçici geliştirme modeli kullanılır.
+MODEL_ENV_VAR = "ZEYTINGOZ_MODEL"
+DEV_MODEL_PATH = MODELS_DIR / "dev_logreg.joblib"
+MODEL_CACHE_DIR = MODELS_DIR / "cache"  # URL'den indirilen paketler
+# Güven bu eşiğin altındaysa uygulama "Emin değilim" der. GEÇİCİ değer: kalibrasyon
+# görevinde val bölmesinden seçilecek.
+ABSTAIN_THRESHOLD = 0.60
+
+
 def embeddings_path(backbone: str = BACKBONE) -> Path:
     return PROCESSED_DIR / f"embeddings_{backbone}.npy"
 

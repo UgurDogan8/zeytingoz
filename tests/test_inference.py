@@ -1,0 +1,131 @@
+import functools
+import hashlib
+import http.server
+import io
+import json
+import threading
+
+import joblib
+import numpy as np
+import pytest
+from PIL import Image, UnidentifiedImageError
+
+from zeytingoz import config
+from zeytingoz.inference import (
+    RESULT_KEYS,
+    Predictor,
+    default_model_source,
+    is_uncertain,
+    save_bundle,
+    top_k,
+)
+from zeytingoz.models import MODEL_NAMES, build_model
+
+
+def assert_valid_result(r: dict) -> None:
+    assert tuple(r) == RESULT_KEYS
+    assert r["label"] in config.CLASSES
+    assert r["label_tr"] == config.CLASS_LABELS_TR[r["label"]]
+    assert list(r["probabilities"]) == config.CLASSES  # sıra sabit: label_id sırası
+    probs = np.array(list(r["probabilities"].values()))
+    assert np.all((probs >= 0) & (probs <= 1))
+    assert probs.sum() == pytest.approx(1.0, abs=1e-6)
+    assert r["confidence"] == max(r["probabilities"].values()) == r["probabilities"][r["label"]]
+    json.dumps(r)  # API'den doğrudan dönebilmeli (numpy tipi kalmamalı)
+
+
+def test_predict_output_format(make_bundle, jpeg_bytes):
+    predictor = Predictor.load(make_bundle("logreg"))
+    assert_valid_result(predictor.predict(jpeg_bytes))
+    assert predictor.model_name == "logreg" and not predictor.is_dev
+
+
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_every_model_type_loads_and_predicts(make_bundle, toy_embeddings, model_name):
+    predictor = Predictor.load(make_bundle(model_name))
+    X, y = toy_embeddings
+    for i in (0, 45, 89):  # her sınıftan bir örnek
+        assert_valid_result(predictor.predict_embedding(X[i]))
+
+
+def test_path_bytes_and_pil_inputs_agree(make_bundle, jpeg_bytes, tmp_path):
+    predictor = Predictor.load(make_bundle("logreg"))
+    path = tmp_path / "leaf.jpg"
+    path.write_bytes(jpeg_bytes)
+    ref = predictor.predict(path)
+    for source in (str(path), jpeg_bytes, io.BytesIO(jpeg_bytes), Image.open(io.BytesIO(jpeg_bytes))):
+        r = predictor.predict(source)
+        assert r["label"] == ref["label"]
+        assert r["probabilities"] == pytest.approx(ref["probabilities"], abs=1e-6)
+
+
+def test_corrupt_image_raises(make_bundle):
+    predictor = Predictor.load(make_bundle("logreg"))
+    with pytest.raises(UnidentifiedImageError):
+        predictor.predict(b"%PDF-1.4 bu bir goruntu degil")
+
+
+def test_load_errors(make_bundle, tmp_path):
+    with pytest.raises(FileNotFoundError, match="train_dev_model"):
+        Predictor.load(tmp_path / "yok.joblib")
+    bad = tmp_path / "bad.joblib"
+    joblib.dump({"format": 999}, bad)
+    with pytest.raises(ValueError, match="biçimi"):
+        Predictor.load(bad)
+    with pytest.raises(ValueError, match="sha256"):
+        Predictor.load(make_bundle("logreg"), sha256="0" * 64)
+
+
+def test_save_bundle_rejects_pipeline_missing_a_class(toy_embeddings, backbone_state, tmp_path):
+    X, y = toy_embeddings
+    mask = y < 2
+    pipeline = build_model("logreg", {"C": 0.01}).fit(X[mask], y[mask])
+    with pytest.raises(ValueError, match="tüm sınıflarla"):
+        save_bundle(tmp_path / "x.joblib", pipeline, "logreg", {}, purpose="test", trained_on="-",
+                    n_samples=int(mask.sum()), backbone_state=backbone_state)
+
+
+@pytest.fixture
+def http_server(make_bundle):
+    """Paketin bulunduğu klasörü yerel bir HTTP sunucusundan servis eder (GitHub Release yerine)."""
+    bundle = make_bundle("logreg")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(bundle.parent))
+    handler.log_message = lambda *a, **k: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}/{bundle.name}", bundle
+    server.shutdown()
+    server.server_close()
+
+
+def test_load_from_url_downloads_once_and_verifies_hash(http_server, tmp_path, jpeg_bytes):
+    url, bundle = http_server
+    digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    cache = tmp_path / "cache"
+
+    predictor = Predictor.load(url, cache_dir=cache, sha256=digest)
+    assert_valid_result(predictor.predict(jpeg_bytes))
+    cached = list(cache.iterdir())
+    assert len(cached) == 1 and cached[0].name.endswith(bundle.name)
+
+    mtime = cached[0].stat().st_mtime_ns
+    Predictor.load(url, cache_dir=cache, sha256=digest)  # ikinci kez: önbellekten
+    assert cached[0].stat().st_mtime_ns == mtime
+
+    with pytest.raises(RuntimeError):  # torch: indirilen dosyanın özeti uyuşmazsa
+        Predictor.load(url, cache_dir=tmp_path / "cache2", sha256="f" * 64)
+
+
+def test_default_model_source_env_override(monkeypatch):
+    monkeypatch.delenv(config.MODEL_ENV_VAR, raising=False)
+    assert default_model_source() == str(config.DEV_MODEL_PATH)
+    monkeypatch.setenv(config.MODEL_ENV_VAR, "https://example.com/m.joblib")
+    assert default_model_source() == "https://example.com/m.joblib"
+
+
+def test_uncertainty_and_top_k():
+    r = {"probabilities": {"healthy": 0.5, "aculus_olearius": 0.3, "peacock_spot": 0.2}, "confidence": 0.5}
+    assert is_uncertain(r)  # 0.5 < 0.60
+    assert not is_uncertain({**r, "confidence": config.ABSTAIN_THRESHOLD})  # eşik dahil -> normal sonuç
+    assert top_k(r) == [("healthy", 0.5), ("aculus_olearius", 0.3)]

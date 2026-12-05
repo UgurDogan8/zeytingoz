@@ -1,0 +1,74 @@
+"""Testlerin ortak yardımcıları.
+
+Testler models/ klasörüne (git dışı) ve internete bağlı değildir: küçük bir model
+paketi her seferinde geçici klasörde kurulur. Omurga, ağırlık indirmemek için
+rastgele başlatılmış EfficientNet-B0'dır; mimari ve çıktı boyutu gerçeğiyle aynıdır,
+bu yüzden biçim ve akış testleri için yeterlidir.
+"""
+from __future__ import annotations
+
+import io
+
+import numpy as np
+import pytest
+import timm
+from PIL import Image
+
+from zeytingoz import config
+from zeytingoz.inference import save_bundle
+from zeytingoz.models import build_model
+
+EMB_DIM = 1280
+
+# Küçük veride çalışsın diye bazı modellere hafif ayar (ör. PCA 128 bileşen 90 örnekten fazla).
+TINY_PARAMS = {
+    "logreg": {"C": 0.01},
+    "svm": {},
+    "rf": {"n_estimators": 20},
+    "knn": {"n_neighbors": 5},
+    "hgb": {"pca_components": 8, "min_samples_leaf": 5},
+    "mlp": {"hidden_layer_sizes": "32"},
+}
+
+
+@pytest.fixture(scope="session")
+def backbone_state():
+    torch_model = timm.create_model(config.BACKBONE, pretrained=False)
+    return torch_model.state_dict()
+
+
+@pytest.fixture(scope="session")
+def toy_embeddings():
+    rng = np.random.default_rng(config.SEED)
+    y = np.repeat([0, 1, 2], 30)
+    X = rng.normal(size=(len(y), EMB_DIM)).astype(np.float32) + y[:, None] * 0.5
+    return X, y
+
+
+@pytest.fixture(scope="session")
+def make_bundle(tmp_path_factory, backbone_state, toy_embeddings):
+    """make_bundle(model_name) -> küçük, gerçek biçimde bir model paketinin yolu."""
+    X, y = toy_embeddings
+    cache = {}
+
+    def _make(model_name: str = "logreg"):
+        if model_name not in cache:
+            params = TINY_PARAMS[model_name]
+            pipeline = build_model(model_name, dict(params), n_jobs=1).fit(X, y)
+            path = tmp_path_factory.mktemp("bundles") / f"test_{model_name}.joblib"
+            cache[model_name] = save_bundle(
+                path, pipeline, model_name, params, purpose="test", trained_on="synthetic",
+                n_samples=len(y), backbone_state=backbone_state,
+            )
+        return cache[model_name]
+
+    return _make
+
+
+@pytest.fixture
+def jpeg_bytes():
+    rng = np.random.default_rng(0)
+    img = Image.fromarray(rng.integers(0, 255, (120, 160, 3), dtype=np.uint8))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG")
+    return buf.getvalue()
