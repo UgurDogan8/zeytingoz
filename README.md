@@ -10,11 +10,12 @@ Ekip: Ömer, Uğur
 
 ```
 zeytingoz/
-├── src/zeytingoz/        ortak kod (config, seed, veri yükleme)
+├── src/zeytingoz/        ortak kod: config, veri, metrikler, modeller, arama uzayları, amaç fonksiyonu
 ├── scripts/              komut satırından çalışan adımlar
+├── tests/                birim testleri (python -m pytest)
 ├── data/raw/             ham görüntüler (repoya girmez)
 ├── data/processed/       manifest, embedding'ler, splits.csv (repoda)
-├── docs/                 ekip rehberleri
+├── docs/                 ekip rehberleri, ön işleme dokümanı ve şeması
 ├── results/              deney logları ve grafikler
 ├── notebooks/            EDA ve analiz notebook'ları
 ├── app/                  Streamlit uygulaması
@@ -111,6 +112,46 @@ X, y, index = load_embeddings()              # tüm tekil görüntüler
 X_tr, y_tr, idx_tr = load_split("train")     # splits.csv gerekir
 groups = idx_tr["group_id"]                  # CV'de groups= olarak verin
 ```
+
+## Hiperparametre aramaları
+
+Aramalar yalnızca **train** bölmesinde, 5 katlı gruplu CV ile yapılır (`splits.csv` gerekir).
+Üç yöntem de aynı amaç fonksiyonunu, aynı CV katlarını ve aynı bütçeyi kullanır.
+
+```bash
+python scripts/run_search.py --method grid   --n-jobs 5   # 110 deneme, tek seed
+python scripts/run_search.py --method random --n-jobs 5   # 5 seed x 110
+python scripts/run_search.py --method bayes  --n-jobs 5   # Optuna TPE, 5 seed x 110
+python scripts/run_search.py --method grid --models logreg --max-trials 2   # hızlı deneme
+```
+
+Yarıda kesilen arama aynı komutla kaldığı yerden devam eder. Sonuçlar
+`results/<yöntem>_results.csv` dosyasına, her deneme bir satır olarak yazılır.
+
+| Model | Grid noktası = her yöntemin bütçesi | Aranan hiperparametreler |
+|---|---|---|
+| Lojistik Regresyon | 12 | C, class_weight |
+| SVM (RBF, Platt kalibrasyonlu) | 20 | C, gamma |
+| Random Forest | 12 | n_estimators, max_features, max_depth, min_samples_leaf |
+| k-NN | 24 | n_neighbors, weights, metric |
+| HistGradientBoosting (+PCA) | 24 | learning_rate, max_leaf_nodes, l2_regularization, min_samples_leaf, PCA bileşen sayısı |
+| MLP | 18 | hidden_layer_sizes, alpha, learning_rate_init, batch_size |
+
+Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı.
+
+## Metrikler
+
+Doğruluk, kesinlik, duyarlılık, **özgüllük** (sınıf bazlı, bire karşı hepsi), F1
+(macro, ana metrik), ağırlıklı F1 ve ROC-AUC (OvR). Tanımlar `src/zeytingoz/metrics.py`.
+
+## Testler ve görselleştirme
+
+```bash
+python -m pytest -q                      # birim testleri
+python scripts/visualize_embeddings.py   # PCA ve t-SNE grafikleri -> results/figures/
+```
+
+Ön işleme adımlarının ayrıntısı ve arka plan kısayolu bulgusu: `docs/on_isleme.md`.
 
 ## Omurga
 

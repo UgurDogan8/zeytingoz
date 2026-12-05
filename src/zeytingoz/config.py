@@ -19,6 +19,9 @@ SEEDS = [42, 43, 44, 45, 46]  # Random ve Bayes aramaları için 5 tekrar
 # --- Sınıflar -------------------------------------------------------------
 CLASSES = ["healthy", "aculus_olearius", "peacock_spot"]
 CLASS_TO_ID = {c: i for i, c in enumerate(CLASSES)}
+CLASS_LABELS_TR = {"healthy": "Sağlıklı", "aculus_olearius": "Aculus olearius", "peacock_spot": "Halkalı leke"}
+# Tüm grafiklerde her sınıf hep aynı renkte (renk körlüğü testinden geçmiş 3'lü palet).
+CLASS_COLORS = {"healthy": "#257de0", "aculus_olearius": "#f47230", "peacock_spot": "#00b894"}
 
 # --- Omurga (backbone) ----------------------------------------------------
 BACKBONE = "efficientnet_b0"

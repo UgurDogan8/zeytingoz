@@ -1,0 +1,27 @@
+digraph pipeline {
+  rankdir=TB; compound=true;
+  graph [fontname="Helvetica", fontsize=11, nodesep=0.35, ranksep=0.45, pad=0.3, bgcolor="white"];
+  node  [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", color="#c9c9c9", fillcolor="#f7f7f7", fontcolor="#191919", margin="0.18,0.10"];
+  edge  [color="#8a8a8a", arrowsize=0.7];
+
+  subgraph cluster_once {
+    label="Bir kez (veri hazırlama)"; fontcolor="#666666"; color="#e0e0e0"; style="rounded";
+    raw   [label="Ham görüntüler\n3.400 JPEG"];
+    dedup [label="md5 ile birebir kopya temizliği\n→ 3.306 tekil görüntü"];
+    enc   [label="Etiket kodlama\nhealthy=0, aculus=1, peacock=2"];
+    img   [label="EXIF yön düzeltme → RGB\n224×224 bicubic ölçekleme\nImageNet normalizasyonu"];
+    cnn   [label="EfficientNet-B0 (dondurulmuş)\n→ 1280 boyutlu embedding", fillcolor="#e8f1fc", color="#257de0"];
+    grp   [label="Yakın kopya grupları\n(cos > 0.95 → group_id)"];
+    split [label="Gruplu stratified bölme\ntrain %70 / val %15 / test %15"];
+    raw -> dedup -> enc -> img -> cnn -> grp -> split;
+  }
+
+  subgraph cluster_model {
+    label="Her modelde, her CV katında (Pipeline)"; fontcolor="#666666"; color="#e0e0e0"; style="rounded";
+    scaler [label="StandardScaler\n(yalnızca eğitim katına fit)"];
+    pca    [label="PCA (yalnızca HGB)\nbileşen sayısı = hiperparametre"];
+    clf    [label="Sınıflandırıcı\nLR · SVM · RF · k-NN · HGB · MLP", fillcolor="#e6f8f4", color="#00b894"];
+    scaler -> pca -> clf;
+  }
+  split -> scaler [lhead=cluster_model];
+}

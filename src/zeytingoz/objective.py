@@ -1,0 +1,97 @@
+"""Ortak amaç fonksiyonu: Grid, Random ve Bayes aramalarının üçü de bunu çağırır.
+
+Adil karşılaştırma için sabit tutulanlar:
+- CV katları: `cv_seed` (varsayılan config.SEED) ile her denemede AYNI 5 gruplu kat.
+  Böylece iki deneme arasındaki fark CV gürültüsünden değil hiperparametreden gelir.
+- Modelin kendi rastgeleliği (RF, MLP vb.): `model_seed` (varsayılan config.SEED).
+- Arama yönteminin seed'i (hangi noktaların deneneceği) bu fonksiyonun dışındadır.
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+
+import numpy as np
+from joblib import Parallel, delayed
+from sklearn.model_selection import StratifiedGroupKFold
+
+from . import config
+from .metrics import METRIC_NAMES, compute_metrics
+from .models import build_model
+
+N_SPLITS = 5
+
+
+def cv_folds(y, groups, cv_seed: int = config.SEED, n_splits: int = N_SPLITS):
+    """Gruplu ve sınıf oranlarını koruyan CV katları (liste olarak, tekrar kullanılabilir)."""
+    sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=cv_seed)
+    return list(sgkf.split(np.zeros(len(y)), y, groups))
+
+
+def _fit_one_fold(model_name, params, X, y, train_idx, test_idx, model_seed, model_n_jobs):
+    model = build_model(model_name, params, seed=model_seed, n_jobs=model_n_jobs)
+    start = time.perf_counter()
+    model.fit(X[train_idx], y[train_idx])
+    fit_s = time.perf_counter() - start
+    proba = model.predict_proba(X[test_idx])
+    pred = model.classes_[proba.argmax(axis=1)]
+    return compute_metrics(y[test_idx], pred, proba), fit_s
+
+
+def evaluate(
+    model_name: str,
+    params: dict,
+    X: np.ndarray,
+    y: np.ndarray,
+    groups: np.ndarray,
+    cv_seed: int = config.SEED,
+    model_seed: int = config.SEED,
+    n_jobs: int = 1,
+    folds=None,
+) -> dict:
+    """Bir hiperparametre noktasını 5 katlı gruplu CV ile değerlendirir.
+
+    Dönen sözlük: her metrik için `<metrik>_mean` ve `<metrik>_std`, katların
+    macro-F1 listesi (`fold_f1_macro`, istatistiksel testler için), toplam eğitim
+    süresi (`fit_seconds`) ve duvar saati süresi (`wall_seconds`).
+    n_jobs > 1 ise katlar paralel koşar.
+    """
+    folds = folds if folds is not None else cv_folds(y, groups, cv_seed)
+    model_n_jobs = 1 if n_jobs != 1 else -1
+    start = time.perf_counter()
+    results = Parallel(n_jobs=n_jobs)(
+        delayed(_fit_one_fold)(model_name, params, X, y, tr, te, model_seed, model_n_jobs) for tr, te in folds
+    )
+    wall = time.perf_counter() - start
+
+    per_fold = [m for m, _ in results]
+    out: dict = {}
+    for name in METRIC_NAMES:
+        values = np.array([m[name] for m in per_fold], dtype=float)
+        out[f"{name}_mean"] = float(np.mean(values))
+        out[f"{name}_std"] = float(np.std(values))
+    out["fold_f1_macro"] = json.dumps([round(m["f1_macro"], 6) for m in per_fold])
+    out["fit_seconds"] = float(sum(s for _, s in results))
+    out["wall_seconds"] = float(wall)
+    return out
+
+
+def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, scores: dict) -> dict:
+    """Arama sonuç CSV'lerinin ortak satır formatı."""
+    return {
+        "method": method,
+        "model": model_name,
+        "seed": seed,
+        "trial": trial,
+        "params": json.dumps(params, sort_keys=True),
+        **scores,
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+RESULT_COLUMNS = (
+    ["method", "model", "seed", "trial", "params"]
+    + [f"{m}_{s}" for m in METRIC_NAMES for s in ("mean", "std")]
+    + ["fold_f1_macro", "fit_seconds", "wall_seconds", "timestamp"]
+)

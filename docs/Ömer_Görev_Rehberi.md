@@ -141,7 +141,7 @@ Görevlerin bir kısmı hemen başlayabilir, bir kısmı Uğur'un ortak kodunu b
 | Aşama | Ne zaman | Görevler |
 |---|---|---|
 | **A — Hemen başlayabilirsin** | Kurulumdan sonra | Veri seti gerekçesi, EDA görevlerinin hepsi, kopya raporu, train/val/test bölmesi, Dummy baseline, bakım önerisi metinleri, saha fotoğraflarını çekmek |
-| **B — `objective()` ve `search_spaces.py` gelince** | Uğur haber verince | Grid Search, Random Search, arama stratejisi karşılaştırması, model karşılaştırma tablosu, istatistiksel test |
+| **B — Kod hazır, `splits.csv` biter bitmez** | Bölmeyi yaptığın an | Grid Search, Random Search, arama stratejisi karşılaştırması, model karşılaştırma tablosu, istatistiksel test |
 | **C — En iyi model belli olunca** | Model seçimi kararından sonra | Hata analizi, Grad-CAM, saha testinin değerlendirilmesi, model kartı içeriği |
 | **D — Son hafta** | Sunumdan önce | Rapor, soru-cevap hazırlığı, ortak görevler |
 
@@ -250,6 +250,15 @@ Bölüm 3'teki tabloyu temel al. İçerik:
 
 Kopyaları bulmak için `manifest.csv`'deki `n_copies` ve `orig_split` sütunları yeterli.
 
+#### Önemli bulgu: arka plan kısayolu (A7, C1, C2, C3 için)
+
+Uğur'un t-SNE analizinde (`docs/on_isleme.md`) ana kütleden kopuk iki küme çıktı:
+**ahşap masa** üzerinde çekilmiş 206 görüntünün 187'si (%91) sağlıklı; koyu
+kenarlı gri zeminli 196 görüntü ise sınıf olarak karışık. Model "ahşap zemin =
+sağlıklı" kısayolunu öğrenebilir. Aykırı değer analizinde bu iki kümeyi ayrıca
+göster, hata analizinde başarıyı arka plana göre ayır, Grad-CAM'de modelin
+yaprağa mı zemine mi baktığına özellikle bak.
+
 #### A9. Train / val / test bölmesi — 3.3  ⭐ ilk öncelik
 
 Bu kod test edildi; sonuç tam %70 / %15 / %15, sınıf oranları üç bölmede aynı,
@@ -277,8 +286,9 @@ A7'de çıkarılacak görüntü olursa, onları bölmeden **önce** çıkar.
 
 #### A10. Dummy baseline — 5.1
 
-`DummyClassifier(strategy="most_frequent")` ve `DummyClassifier(strategy="stratified", random_state=42)`,
-train bölmesinde 5 katlı gruplu CV. Beklenen macro-F1: most_frequent ≈ 0,20,
+`DummyClassifier(strategy="most_frequent")` ve `DummyClassifier(strategy="stratified")`,
+train bölmesinde 5 katlı gruplu CV. Ortak fonksiyonla tek satır:
+`evaluate("dummy", {"strategy": "most_frequent"}, X, y, groups)`. Beklenen macro-F1: most_frequent ≈ 0,20,
 stratified ≈ 0,33–0,35. Bu iki satır model karşılaştırma tablosunun en altına girer;
 "modelimiz şansa göre ne kadar iyi" sorusunun cevabı.
 
@@ -307,34 +317,55 @@ dalda, karışık arka plan) ki modelin sınırlarını görelim. Etiketi bileme
 için gözle "sağlıklı görünüyor / lekeli" diye not al. `data/field/` altına koy, repoya
 **ekleme** (boyut).
 
-### Aşama B — Uğur'un `objective()` fonksiyonu gelince
+### Aşama B — Aramalar (kod hazır, `splits.csv` gerekiyor)
 
-Uğur hazır olunca şunları verecek:
+**Bu altyapı hazır ve repoda** (34 birim testi geçiyor):
 - `src/zeytingoz/metrics.py`: tüm metrikler, özgüllük dahil.
-- `src/zeytingoz/objective.py`: `objective(model_name, params, seed) → dict` (bölüm 4'teki satır formatı).
-- `src/zeytingoz/search_spaces.py`: her model için `GRID[model]` (sabit noktalar) ve Random/Bayes için aralıklar. Bunu birlikte belirleyeceğiz.
+- `src/zeytingoz/models.py`: 6 model + Dummy için `build_model(ad, parametreler)`.
+- `src/zeytingoz/search_spaces.py`: her model için `GRID` (sabit noktalar) ve `SPACE` (Random ve Bayes'in ortak aralıkları). **Göz at, değiştirmek istediğin bir şey varsa konuşalım** (ortak görev).
+- `src/zeytingoz/objective.py`: `evaluate()` — 5 katlı gruplu CV, tüm metrikler, süre.
+- `scripts/run_search.py`: üç yöntemi de çalıştıran komut; sonuçları bölüm 4'teki formatta yazar.
 
 **Eşit bütçe kuralı:** Bir model için grid'de N nokta varsa, Random ve Bayes de o
-model için tam N deneme yapar. Böylece karşılaştırma adil olur.
+model için her seed'de tam N deneme yapar.
+
+| Model | Grid noktası (= bütçe) | Deneme başı süre* |
+|---|---|---|
+| logreg | 12 | ~1 sn |
+| svm | 20 | ~25 sn |
+| rf | 12 | ~40 sn |
+| knn | 24 | <1 sn |
+| hgb | 24 | ~6 sn |
+| mlp | 18 | ~25 sn |
+
+\* Tek çekirdekli yavaş bir sunucuda, 5 katın toplamı. Senin bilgisayarında
+`--n-jobs 5` ile katlar paralel koşar, çok daha hızlı biter.
+
+Adil karşılaştırma için sabit tutulanlar: her denemede **aynı 5 CV katı** ve
+modellerin kendi seed'i (42). Değişen tek şey arama yönteminin hangi noktayı denediği.
 
 #### B1. Grid Search — 3.2
 
-```python
-from sklearn.model_selection import ParameterGrid
-for model_name, grid in GRID.items():
-    for trial, params in enumerate(ParameterGrid(grid)):
-        row = objective(model_name, params, seed=42)
-        row.update(method="grid", trial=trial)
-        # results/grid_results.csv dosyasına ekle (her denemeden sonra; çökerse kaybolmasın)
+```powershell
+python scripts/run_search.py --method grid --n-jobs 5
 ```
 
-Grid deterministik olduğu için tek seed yeterli.
+110 deneme, tek seed (Grid deterministik). Sonuç: `results/grid_results.csv`.
+Önce `--models logreg --max-trials 2` ile kısa bir deneme yapıp her şeyin çalıştığını gör.
 
 #### B2. Random Search — 3.2
 
-Aynı döngü ama `ParameterSampler(DIST[model_name], n_iter=len(ParameterGrid(GRID[model_name])), random_state=seed)`,
-`config.SEEDS` içindeki 5 seed için. Sürekli parametreler (C, learning rate vb.) için
-`scipy.stats.loguniform` kullan.
+```powershell
+python scripts/run_search.py --method random --n-jobs 5
+```
+
+5 seed × 110 = 550 deneme. Sonuç: `results/random_results.csv`. Uzun sürer;
+**yarıda keserseniz aynı komut kaldığı yerden devam eder**. Gece çalıştırmak iyi fikir.
+
+Bayes (Optuna TPE) aramasını Uğur çalıştıracak (`--method bayes`), aynı formatta
+`results/bayes_results.csv` gelecek. Üç dosya birleşince B3'e geçebilirsin.
+
+`results/*.csv` dosyalarını repoya **ekle** (küçükler); `results/optuna.db` de girsin.
 
 #### B3. Arama stratejisi karşılaştırması — 3.2, 5.1
 
@@ -368,7 +399,28 @@ def corrected_ttest(scores_a, scores_b, n_train, n_test):
     return t, p
 ```
 
-5 katlı CV'de `n_test / n_train = 1/4`. Skorlar `fold_f1_macro` sütunundan gelir.
+5 katlı CV'de `n_test / n_train = 1/4`. Arama sonuçlarındaki `fold_f1_macro`
+yalnızca 5 değer verir (katlar sabit). Daha güvenilir bir test için en iyi iki
+modeli 5 farklı CV bölünmesiyle yeniden değerlendir, 25 eşleşmiş skor elde et:
+
+```python
+import json
+from zeytingoz import config
+from zeytingoz.data import load_split
+from zeytingoz.objective import evaluate
+
+X, y, idx = load_split("train")
+g = idx["group_id"].to_numpy()
+
+def repeated_scores(model, params):
+    out = []
+    for s in config.SEEDS:  # her seed farklı 5 kat demek
+        out += json.loads(evaluate(model, params, X, y, g, cv_seed=s, n_jobs=5)["fold_f1_macro"])
+    return out  # 25 değer; iki model için aynı seed sırası -> eşleşmiş
+
+t, p = corrected_ttest(repeated_scores("svm", best_svm), repeated_scores("mlp", best_mlp), n_train=4, n_test=1)
+```
+
 Yorum: p < 0,05 ise fark anlamlı. Anlamlı değilse "daha basit / hızlı modeli seçmek
 makul" argümanı model seçim kararını destekler.
 
