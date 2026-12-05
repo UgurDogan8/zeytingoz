@@ -140,6 +140,43 @@ Yarıda kesilen arama aynı komutla kaldığı yerden devam eder. Sonuçlar
 
 Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı.
 
+## Geçici bölme (yalnızca script denemek için)
+
+Gerçek `splits.csv` gelmeden script'leri denemek için rehberdeki A9 koduyla geçici
+bir bölme üretilir. Bu bölmeyle elde edilen **hiçbir sayı rapora girmez**; çıktılar
+`results/dev/` altına yazılır (git dışı) ve grafik başlıklarında "[GEÇİCİ bölme]" yazar.
+```powershell
+python scripts/make_dev_split.py                       # .cache/dev_splits.csv
+$env:ZEYTINGOZ_SPLITS_PATH = ".cache/dev_splits.csv"   # bu oturumdaki script'ler geçici bölmeyi kullanır
+Remove-Item Env:ZEYTINGOZ_SPLITS_PATH                  # gerçek bölmeye dön
+```
+
+## Holdout testi ve öğrenme eğrileri
+
+**Holdout testi** model seçim kararından sonra, açık model ve parametrelerle **bir kez**
+çalıştırılır: train+val ile yeniden eğitir, testte değerlendirir.
+```bash
+python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run   # önce kontrol
+python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}'
+```
+- `--dry-run`: model, parametreler ve örnek sayılarını gösterir; test setine dokunmaz, log'a yazmaz.
+- Her çalıştırma `results/holdout_log.csv`'ye tarih, model, git commit'i ve bölme dosyasının
+  özetiyle eklenir (repoya girer). `results/holdout/` ya da log kaydı varsa script `--force`
+  olmadan çalışmaz ve önceki kullanımları gösterir.
+- Çıktılar (`results/holdout/`): `metrics.json` (tüm metrikler + sınıf bazlı rapor),
+  `confusion_matrix.png`, `roc_curves.png`, `test_predictions.csv` (md5, path, y_true, y_pred,
+  olasılıklar; hata analizi için). Model paketi: `models/final_<model>.joblib`.
+- `--from-results` (arama sonuçlarındaki en iyi konfigürasyon) yalnızca geçici bölmede çalışır.
+
+**Öğrenme ve doğrulama eğrileri** yalnızca train bölmesinde, aramalarla aynı 5 gruplu katla:
+```bash
+python scripts/learning_curves.py --model svm --params '{"C": 10, "gamma": 0.0005}' --n-jobs 5
+```
+`results/figures/learning_curve_<model>.png` ve `validation_curve_<model>_<parametre>.png`
+(sayısal değerler aynı adla `.csv`). Doğrulama eğrisinin parametresi modele göre seçilir
+(logreg/svm `C`, knn `n_neighbors`, rf `max_features`, hgb `learning_rate`, mlp `alpha`);
+`--param` ile değiştirilebilir.
+
 ## Metrikler
 
 Doğruluk, kesinlik, duyarlılık, **özgüllük** (sınıf bazlı, bire karşı hepsi), F1

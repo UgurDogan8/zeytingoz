@@ -28,24 +28,12 @@ from sklearn.preprocessing import StandardScaler  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_embeddings  # noqa: E402
+from zeytingoz.plotting import TEXT  # noqa: E402
+from zeytingoz.plotting import style_axes as _style  # noqa: E402
 from zeytingoz.utils import get_logger, set_seed, timer  # noqa: E402
 
 log = get_logger()
 FIG_DIR = config.RESULTS_DIR / "figures"
-TEXT = "#191919"
-TEXT_2 = "#666666"
-GRID = "#e6e6e6"
-
-
-def _style(ax, title: str, xlabel: str, ylabel: str) -> None:
-    ax.set_title(title, loc="left", fontsize=12, color=TEXT, pad=10)
-    ax.set_xlabel(xlabel, color=TEXT_2, fontsize=10)
-    ax.set_ylabel(ylabel, color=TEXT_2, fontsize=10)
-    ax.tick_params(colors=TEXT_2, labelsize=9, length=0)
-    ax.grid(True, color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-    for side in ("top", "right", "left", "bottom"):
-        ax.spines[side].set_visible(False)
 
 
 def _scatter(ax, Z: np.ndarray, labels: np.ndarray) -> None:
