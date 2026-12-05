@@ -22,3 +22,8 @@ Thumbs.db
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Geçici bölme ve onunla üretilen çıktılar (rapora girmez)
+.cache/
+results/dev/
+results/smoke/

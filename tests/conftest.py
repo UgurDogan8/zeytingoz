@@ -136,3 +136,34 @@ def fake_github(make_bundle, monkeypatch):
     )
     server.shutdown()
     server.server_close()
+
+
+# --- Script'ler ve geçici bölme ---------------------------------------------------
+SCRIPTS_DIR = config.ROOT / "scripts"
+
+
+def load_script(name: str):
+    """scripts/<name>.py dosyasını modül olarak yükler (main(argv) çağrılabilsin diye)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(f"script_{name}", SCRIPTS_DIR / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="session")
+def dev_split_file(tmp_path_factory):
+    """A9 koduyla üretilmiş geçici bölme (oturum başına bir kez)."""
+    out = tmp_path_factory.mktemp("splits") / "dev_splits.csv"
+    load_script("make_dev_split").main(["--out", str(out)])
+    return out
+
+
+@pytest.fixture
+def dev_split(dev_split_file, tmp_path, monkeypatch):
+    """Testi geçici bölmeyle ve geçici results/ klasörüyle çalıştırır (gerçek dosyalara dokunmaz)."""
+    monkeypatch.setattr(config, "SPLITS_PATH", dev_split_file)
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
+    return dev_split_file

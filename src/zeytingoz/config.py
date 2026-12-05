@@ -1,4 +1,5 @@
 """Proje genelinde ortak ayarlar. Tüm scriptler yolları ve sabitleri buradan alır."""
+import os
 from pathlib import Path
 
 # --- Yollar ---------------------------------------------------------------
@@ -10,7 +11,12 @@ RESULTS_DIR = ROOT / "results"          # deney logları (CSV), grafikler
 MODELS_DIR = ROOT / "models"            # kaydedilen modeller
 
 MANIFEST_PATH = PROCESSED_DIR / "manifest.csv"
-SPLITS_PATH = PROCESSED_DIR / "splits.csv"  # Ömer'in bölme görevi bu dosyayı üretir
+DEFAULT_SPLITS_PATH = PROCESSED_DIR / "splits.csv"  # Ömer'in bölme görevi bu dosyayı üretir
+# Gerçek bölme gelmeden script'leri denemek için geçici bölme: ZEYTINGOZ_SPLITS_PATH ile verilir.
+# Geçici bölmeyle üretilen hiçbir sayı rapora girmez; çıktılar results/dev/ altına (git dışı) yazılır.
+SPLITS_ENV_VAR = "ZEYTINGOZ_SPLITS_PATH"
+SPLITS_PATH = Path(os.environ[SPLITS_ENV_VAR]) if os.environ.get(SPLITS_ENV_VAR) else DEFAULT_SPLITS_PATH
+DEV_SPLITS_PATH = ROOT / ".cache" / "dev_splits.csv"  # scripts/make_dev_split.py üretir
 
 # --- Tekrarlanabilirlik ---------------------------------------------------
 SEED = 42
@@ -60,6 +66,17 @@ GITHUB_TOKEN_KEY = "GITHUB_TOKEN"
 # görevinde val bölmesinden seçilecek.
 ABSTAIN_THRESHOLD = 0.60
 MAX_UPLOAD_MB = 10  # API ve Streamlit için en büyük görüntü dosyası; telefon fotoğrafları genelde 2-6 MB
+
+
+def using_dev_split() -> bool:
+    """SPLITS_PATH, Ömer'in gerçek splits.csv'si değilse True (geçici bölme)."""
+    return Path(SPLITS_PATH).resolve() != DEFAULT_SPLITS_PATH.resolve()
+
+
+def output_dir(*parts: str) -> Path:
+    """Script çıktılarının klasörü: gerçek bölmede results/..., geçici bölmede results/dev/... (git dışı)."""
+    base = RESULTS_DIR / "dev" if using_dev_split() else RESULTS_DIR
+    return base.joinpath(*parts)
 
 
 def model_release_url(release: dict | None = None) -> str:
