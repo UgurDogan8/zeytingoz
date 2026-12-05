@@ -238,7 +238,17 @@ python -c "from zeytingoz.inference import _sha256; print(_sha256('models/model_
 # config.MODEL_RELEASE içinde tag, asset ve sha256'yı güncelleyip commit'leyin
 ```
 
-Release'teki modeli yerelde denemek (token'ı ekrana yazdırmadan, `gh` oturumuyla):
+Fine-grained token'ın Release dosyasını indirebildiğini yerelde denemek (token gizli
+girilir; Windows PowerShell 5.1 ve PowerShell 7'de çalışır). Çıktı `healthy` olmalı:
+```powershell
+$sec = Read-Host -AsSecureString "Token"
+$env:GITHUB_TOKEN = [System.Net.NetworkCredential]::new("", $sec).Password
+Remove-Item -Recurse -Force models\cache -ErrorAction SilentlyContinue
+python -c "from zeytingoz import config; from zeytingoz.inference import Predictor; print(Predictor.load(config.model_release_url()).predict('app/examples/healthy.jpg')['label'])"
+Remove-Item Env:GITHUB_TOKEN
+```
+
+Release'teki modeli `gh` oturumuyla denemek (token ekrana yazılmaz):
 ```powershell
 $env:GITHUB_TOKEN = gh auth token
 python -c "from zeytingoz import config; from zeytingoz.inference import Predictor; print(Predictor.load(config.model_release_url()).predict('app/examples/healthy.jpg'))"
