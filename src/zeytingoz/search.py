@@ -23,8 +23,8 @@ log = logging.getLogger("zeytingoz")
 METHODS = ["grid", "random", "bayes"]
 
 
-def results_path(method: str) -> Path:
-    return config.RESULTS_DIR / f"{method}_results.csv"
+def results_path(method: str, out_dir: Path | None = None) -> Path:
+    return Path(out_dir or config.RESULTS_DIR) / f"{method}_results.csv"
 
 
 def _done_trials(out_csv: Path, method: str, model: str, seed: int) -> set[int]:
@@ -71,11 +71,16 @@ def run(
     out_csv: Path | None = None,
     n_jobs: int = 1,
     max_trials: int | None = None,
+    out_dir: Path | None = None,
 ) -> None:
-    """Bir yöntem, bir model ve bir seed için aramayı (kaldığı yerden) çalıştırır."""
+    """Bir yöntem, bir model ve bir seed için aramayı (kaldığı yerden) çalıştırır.
+
+    out_dir: CSV'lerin ve optuna.db'nin klasörü (varsayılan config.RESULTS_DIR; smoke için results/smoke).
+    """
+    out_dir = Path(out_dir or config.RESULTS_DIR)
     if method not in METHODS:
         raise ValueError(f"method {METHODS} içinden olmalı")
-    out_csv = out_csv or results_path(method)
+    out_csv = out_csv or results_path(method, out_dir)
     n = budget(model) if max_trials is None else min(budget(model), max_trials)
     folds = cv_folds(y, groups)  # her denemede aynı katlar
     done = _done_trials(out_csv, method, model, seed)
@@ -100,8 +105,8 @@ def run(
 
     else:  # bayes
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        storage = f"sqlite:///{(config.RESULTS_DIR / 'optuna.db').as_posix()}"
-        config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        storage = f"sqlite:///{(out_dir / 'optuna.db').as_posix()}"
+        out_dir.mkdir(parents=True, exist_ok=True)
         study = optuna.create_study(
             study_name=f"{model}_seed{seed}",
             storage=storage,

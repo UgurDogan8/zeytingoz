@@ -1,4 +1,5 @@
 """Streamlit uygulamasının başsız (headless) duman testleri: AppTest betiği tarayıcısız çalıştırır."""
+import json
 from pathlib import Path
 
 import numpy as np
@@ -74,6 +75,11 @@ def test_app_reads_github_token_from_secrets(fake_github, monkeypatch, tmp_path,
     assert not at.error, _texts(at.error)
     assert "/repos/o/r/releases/assets/7" in fake_github.seen["calls"]
     assert fake_github.seen["storage_auth"] is None
+    # Deploy'daki gibi: üç sekme açılıyor, sonuç yoksa karşılaştırma sekmesi bilgi veriyor
+    assert [t.label for t in at.tabs] == ["Teşhis", "Model Karşılaştırma ve HPO Laboratuvarı", "Model Kartı"]
+    assert "Sonuçlar henüz yok" in _texts(at.info)
+    at.button[0].click().run()  # örnek görüntüyle tahmin
+    assert not at.exception and len(at.get("progress")) == len(config.CLASSES)
     st.cache_resource.clear()
 
 
@@ -84,19 +90,43 @@ def test_missing_model_shows_error_not_crash(tmp_path, monkeypatch, no_results):
     assert "Model yüklenemedi" in _texts(at.error)
 
 
-def test_comparison_tab_reads_results(make_bundle, monkeypatch, no_results):
-    rng = np.random.default_rng(0)
+def _write_results(folder, rng_seed=0):
+    rng = np.random.default_rng(rng_seed)
     rows = [
-        {"method": method, "model": "logreg", "seed": seed, "trial": t, "params": "{}",
-         "f1_macro_mean": float(rng.uniform(0.8, 0.95)), "f1_macro_std": 0.01, "fit_seconds": 1.0}
+        {"method": method, "model": model, "seed": seed, "trial": t, "params": json.dumps({"C": float(t + 1)}),
+         "f1_macro_mean": float(rng.uniform(0.8, 0.95)), "f1_macro_std": 0.01, "fit_seconds": 1.0, "wall_seconds": 0.5}
+        for model in ("logreg", "knn")
         for method, seeds in {"grid": [42], "random": [42, 43], "bayes": [42, 43]}.items()
         for seed in seeds for t in range(4)
     ]
     df = pd.DataFrame(rows)
+    folder.mkdir(parents=True, exist_ok=True)
     for method in ("grid", "random", "bayes"):
-        df[df.method == method].to_csv(no_results / f"{method}_results.csv", index=False)
+        df[df.method == method].to_csv(folder / f"{method}_results.csv", index=False)
+
+
+def test_comparison_tab_reads_results(make_bundle, monkeypatch, no_results):
+    _write_results(no_results)
     monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
     at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
     assert not at.exception
     assert "Sonuçlar henüz yok" not in _texts(at.info)
-    assert at.selectbox[0].value == "logreg"
+    assert at.selectbox(key="hpo_model").value == "logreg"
+    assert at.multiselect(key="hpo_methods").value == ["Grid", "Random", "Bayes (TPE)"]
+    assert len(at.get("vega_lite_chart")) == 2  # en iyi skor eğrisi + süre karşılaştırması
+    assert "Grid eğrisi, grid noktalarının 5 rastgele sırasının ortalamasıdır." in _texts(at.caption)
+    assert not any("DENEME" in str(w.value) for w in at.warning)  # gerçek sonuçlar: deneme uyarısı yok
+
+    at.multiselect(key="hpo_methods").unselect("Grid").run()  # interaktif yöntem seçimi
+    at.selectbox(key="hpo_model").select("knn").run()
+    assert not at.exception
+    assert at.multiselect(key="hpo_methods").value == ["Random", "Bayes (TPE)"]
+
+
+def test_comparison_tab_marks_smoke_results(make_bundle, monkeypatch, no_results):
+    _write_results(no_results / "smoke")  # yalnızca smoke sonuçları var
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    assert not at.exception
+    assert "Smoke" in at.radio(key="hpo_source").value
+    assert any("DENEME verisi" in str(w.value) for w in at.warning)

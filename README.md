@@ -140,6 +140,29 @@ Yarıda kesilen arama aynı komutla kaldığı yerden devam eder. Sonuçlar
 
 Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı.
 
+**Smoke araması (deneme):** geçici bölmeyle çalışan aramalar sonuçlarını `results/smoke/`
+altına yazar (git dışı); geçici bölmeyle `results/`'a yazmak reddedilir.
+```powershell
+$env:ZEYTINGOZ_SPLITS_PATH = ".cache/dev_splits.csv"
+foreach ($m in "grid","random","bayes") { python scripts/run_search.py --method $m --models logreg knn --max-trials 3 --n-jobs 5 }
+```
+
+### Sonuçların analizi
+
+`src/zeytingoz/analysis.py` Streamlit'in ve karşılaştırma analizinin ortak modülüdür:
+`best_so_far` ("o ana kadarki en iyi skor – deneme sayısı", koşuların ortalaması ± std),
+`summary_table` (yöntem × model: en iyi skor, en iyiye ulaşılan deneme, süre, deneme sayısı),
+`best_params`. Grid'in deneme sırası sabit olduğundan eğrisi sıraya bağlıdır; bu yüzden
+`grid_permutations=5` ile grid sonuçları `config.SEEDS` ile 5 rastgele sıraya sokulup ortalaması
+alınır (yeni deneme yapılmaz). **Grid eğrisi, grid noktalarının 5 rastgele sırasının ortalamasıdır.**
+
+Optuna grafikleri (optimizasyon geçmişi, parametre önemi, parametre–skor ilişkisi):
+```bash
+python scripts/analyze_optuna.py        # results/optuna.db -> results/figures/optuna/
+```
+Önem ve slice grafiklerinde 5 seed'in denemeleri birleştirilir. Geçici bölmede
+`results/smoke/optuna.db` okunur, grafik başlıklarında "[DENEME]" yazar.
+
 ## Geçici bölme (yalnızca script denemek için)
 
 Gerçek `splits.csv` gelmeden script'leri denemek için rehberdeki A9 koduyla geçici
@@ -256,7 +279,7 @@ Uygulama modeli doğrudan çağırır (API'nin açık olması gerekmez). Sekmele
 | Sekme | İçerik |
 |---|---|
 | Teşhis | Dosya yükleme, kamera, "Örnek görüntüyle dene"; olasılık çubukları ve güven skoru. Güven `config.ABSTAIN_THRESHOLD` (geçici olarak 0,60) altındaysa "Emin değilim" uyarısı ve en olası iki sınıf. Grad-CAM ve bakım önerisi (`app/recommendations.json`) için ayrılmış alanlar. |
-| Model Karşılaştırma ve HPO Laboratuvarı | `results/*_results.csv` varsa en iyi skor tablosu ve "o ana kadarki en iyi skor" eğrisi |
+| Model Karşılaştırma ve HPO Laboratuvarı | `results/` (ya da deneme için `results/smoke/`) CSV'lerinden: özet tablo, interaktif model ve yöntem seçimi, en iyi skor–deneme eğrileri (ortalama ± std), süre karşılaştırması, en iyi parametreler |
 | Model Kartı | `app/model_card.md` ve yüklü model paketinin bilgileri |
 
 **Örnek görüntüler** (`app/examples/`) şimdilik her sınıftan birer tane. `splits.csv`

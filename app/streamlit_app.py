@@ -13,6 +13,7 @@ import json
 import sys
 from pathlib import Path
 
+import altair as alt
 import streamlit as st
 from PIL import Image
 
@@ -24,7 +25,7 @@ except ModuleNotFoundError:  # Streamlit Community Cloud: paket kurulmaz, kaynak
 from zeytingoz import config
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
 from zeytingoz.models import MODEL_LABELS
-from zeytingoz.results import best_so_far, load_search_results, summarize_best
+from zeytingoz.analysis import best_params, best_so_far, grid_note, load_search_results, summary_table
 
 APP_DIR = Path(__file__).resolve().parent
 EXAMPLES_DIR = APP_DIR / "examples"
@@ -32,6 +33,8 @@ RECOMMENDATIONS_PATH = APP_DIR / "recommendations.json"
 MODEL_CARD_PATH = APP_DIR / "model_card.md"
 UPLOAD_TYPES = ["jpg", "jpeg", "png", "webp", "bmp"]
 METHOD_LABELS = {"grid": "Grid", "random": "Random", "bayes": "Bayes (TPE)"}
+METHOD_COLORS = {"Grid": "#257de0", "Random": "#f47230", "Bayes (TPE)": "#00b894"}
+GRID_PERMUTATIONS = 5
 
 st.set_page_config(page_title="ZeytinGöz", page_icon="🫒", layout="wide")
 
@@ -191,37 +194,103 @@ def tab_diagnosis() -> None:
 
 
 # --- Sekme 2: Model Karşılaştırma ve HPO Laboratuvarı ---------------------------
+def _results_sources() -> dict[str, Path]:
+    """Sonuç CSV'si olan klasörler: gerçek sonuçlar ve (varsa) smoke denemesi."""
+    candidates = {"Gerçek sonuçlar (results/)": config.RESULTS_DIR,
+                  "Smoke denemesi (results/smoke/) — rapora girmez": config.RESULTS_DIR / "smoke"}
+    return {k: v for k, v in candidates.items() if any(v.glob("*_results.csv"))}
+
+
+def _method_scale(methods: list[str]) -> alt.Scale:
+    return alt.Scale(domain=methods, range=[METHOD_COLORS.get(m, "#999999") for m in methods])
+
+
 def tab_comparison() -> None:
-    df = load_search_results(config.RESULTS_DIR)
-    if df.empty:
+    sources = _results_sources()
+    if not sources:
         st.info(
             "Sonuçlar henüz yok. Hiperparametre aramaları bitince `results/grid_results.csv`, "
             "`random_results.csv` ve `bayes_results.csv` burada görünecek."
         )
         return
+    source = st.radio("Veri", list(sources), horizontal=True, key="hpo_source")
+    if "smoke" in str(sources[source]):
+        st.warning("**DENEME verisi** (geçici bölme, kısa arama). Bu sayılar rapora girmez.", icon="🧪")
+    df = load_search_results(sources[source])
 
+    # --- Özet tablo: tüm modeller ---------------------------------------------------
     st.subheader("En iyi skorlar (5 katlı gruplu CV, macro-F1)")
-    mean, std = summarize_best(df)
-    table = mean.map(pct).astype(str) + " ± " + std.map(lambda s: f"{s * 100:.1f}".replace(".", ","))
+    summary = summary_table(df, grid_permutations=GRID_PERMUTATIONS)
+    cell = summary.assign(
+        value=lambda d: [f"{pct(m)} ± {s * 100:.1f}".replace(".", ",") for m, s in zip(d.best_mean, d.best_std)]
+    )
+    table = cell.pivot(index="model", columns="method", values="value")
+    table = table[[m for m in METHOD_LABELS if m in table.columns]]
     table.index = [MODEL_LABELS.get(m, m) for m in table.index]
     table.columns = [METHOD_LABELS.get(c, c) for c in table.columns]
     st.dataframe(table, width="stretch")
-    st.caption("Random ve Bayes: her seed'in en iyi skorunun ortalaması ± std. Grid tek seed'le koşar.")
+    st.caption("Random ve Bayes: her seed'in en iyi skorunun ortalaması ± std. Grid tek koşudur (std 0).")
 
+    # --- HPO Laboratuvarı: seçili model ---------------------------------------------
     st.subheader("HPO Laboratuvarı")
     models = [m for m in MODEL_LABELS if m in set(df["model"])]
-    model = st.selectbox("Model", models, format_func=lambda m: MODEL_LABELS[m])
-    curve = best_so_far(df, model).rename(columns=METHOD_LABELS)
-    st.line_chart(curve, x_label="Deneme sayısı", y_label="O ana kadarki en iyi macro-F1")
-    st.caption("Grid'in eğrisi deneme sırasına bağlıdır; Random ve Bayes seed ortalamasıdır.")
+    col1, col2 = st.columns([1, 2])
+    model = col1.selectbox("Model", models, format_func=lambda m: MODEL_LABELS[m], key="hpo_model")
+    available = [METHOD_LABELS[m] for m in METHOD_LABELS if m in set(df.loc[df["model"] == model, "method"])]
+    chosen = col2.multiselect("Yöntemler", available, default=available, key="hpo_methods")
+    if not chosen:
+        st.info("En az bir yöntem seçin.")
+        return
 
-    top = df[df["model"] == model].nlargest(10, "f1_macro_mean")
-    st.markdown("**En iyi 10 deneme**")
-    st.dataframe(
-        top[["method", "seed", "trial", "params", "f1_macro_mean", "f1_macro_std", "fit_seconds"]],
-        width="stretch",
-        hide_index=True,
+    curve = best_so_far(df, model, grid_permutations=GRID_PERMUTATIONS)
+    curve["Yöntem"] = curve["method"].map(METHOD_LABELS)
+    curve = curve[curve["Yöntem"].isin(chosen)].assign(alt_=lambda d: d["mean"] - d["std"],
+                                                       ust=lambda d: d["mean"] + d["std"])
+    scale = _method_scale(chosen)
+    base = alt.Chart(curve).encode(x=alt.X("trial:Q", title="Deneme sayısı", axis=alt.Axis(tickMinStep=1)))
+    band = base.mark_area(opacity=0.15).encode(y=alt.Y("alt_:Q", title="O ana kadarki en iyi macro-F1",
+                                                       scale=alt.Scale(zero=False)),
+                                               y2="ust:Q", color=alt.Color("Yöntem:N", scale=scale))
+    line = base.mark_line(point=True).encode(
+        y="mean:Q", color=alt.Color("Yöntem:N", scale=scale),
+        tooltip=["Yöntem", alt.Tooltip("trial:Q", title="Deneme"), alt.Tooltip("mean:Q", title="Ortalama", format=".4f"),
+                 alt.Tooltip("std:Q", title="Std", format=".4f"), alt.Tooltip("n_runs:Q", title="Koşu")],
     )
+    st.altair_chart((band + line).properties(height=340), width="stretch")
+    st.caption(
+        "Çizgi: koşuların ortalaması, bant: ± std. Random ve Bayes'te koşular 5 seed'dir. "
+        + grid_note(GRID_PERMUTATIONS)
+    )
+
+    # --- Süre karşılaştırması --------------------------------------------------------
+    st.markdown("**Süre karşılaştırması** (koşu başına toplam eğitim süresi, seed ortalaması)")
+    times = summary.assign(Yöntem=summary["method"].map(METHOD_LABELS),
+                           Model=summary["model"].map(lambda m: MODEL_LABELS.get(m, m)))
+    times = times[times["Yöntem"].isin(chosen)]
+    bars = alt.Chart(times).mark_bar().encode(
+        x=alt.X("Model:N", title=None, sort=[MODEL_LABELS[m] for m in models]),
+        xOffset="Yöntem:N",
+        y=alt.Y("fit_seconds:Q", title="Eğitim süresi (sn)"),
+        color=alt.Color("Yöntem:N", scale=scale),
+        tooltip=["Model", "Yöntem", alt.Tooltip("fit_seconds:Q", title="Eğitim (sn)", format=".1f"),
+                 alt.Tooltip("wall_seconds:Q", title="Duvar saati (sn)", format=".1f"),
+                 alt.Tooltip("n_trials:Q", title="Deneme / koşu")],
+    )
+    st.altair_chart(bars.properties(height=280), width="stretch")
+
+    # --- En iyi parametreler -----------------------------------------------------------
+    st.markdown(f"**En iyi parametreler — {MODEL_LABELS[model]}**")
+    bp = best_params(df, model)
+    bp = bp[bp["method"].map(METHOD_LABELS).isin(chosen)]
+    sel = summary[summary["model"] == model].set_index("method")
+    bp = bp.assign(
+        Yöntem=bp["method"].map(METHOD_LABELS),
+        **{"Macro-F1": bp["f1_macro_mean"].map(lambda v: f"{v:.4f}".replace(".", ",")),
+           "En iyiye ulaşılan deneme (ort.)": bp["method"].map(sel["trials_to_best"]).round(1)},
+    )
+    st.dataframe(bp[["Yöntem", "Macro-F1", "params", "seed", "trial", "En iyiye ulaşılan deneme (ort.)"]]
+                 .rename(columns={"params": "Parametreler", "seed": "Seed", "trial": "Deneme"}),
+                 width="stretch", hide_index=True)
 
 
 # --- Sekme 3: Model Kartı ------------------------------------------------------------

@@ -39,10 +39,14 @@ def legend(ax, **kw) -> None:
     ax.legend(frameon=False, fontsize=9, labelcolor=TEXT, **{"loc": "best", **kw})
 
 
-def save(fig, path: Path) -> Path:
+def save(fig, path: Path, tight_layout: bool = True) -> Path:
+    """tight_layout=False: renk çubuğu gibi uyumsuz eksenli figürler; kenarlar bbox ile kırpılır."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout()
-    fig.savefig(path, dpi=DPI)
+    if tight_layout:
+        fig.tight_layout()
+        fig.savefig(path, dpi=DPI)
+    else:
+        fig.savefig(path, dpi=DPI, bbox_inches="tight")
     plt.close(fig)
     return path

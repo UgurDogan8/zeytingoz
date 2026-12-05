@@ -47,7 +47,7 @@ from zeytingoz.metrics import compute_metrics, per_class_report  # noqa: E402
 from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
 from zeytingoz.objective import cv_folds  # noqa: E402
 from zeytingoz.plotting import SEQUENTIAL_CMAP, TEXT, TEXT_2, legend, save, style_axes  # noqa: E402
-from zeytingoz.results import load_search_results  # noqa: E402
+from zeytingoz.analysis import load_search_results  # noqa: E402
 from zeytingoz.utils import set_seed  # noqa: E402
 
 import matplotlib.pyplot as plt  # noqa: E402  (plotting Agg arka ucunu ayarladıktan sonra)
