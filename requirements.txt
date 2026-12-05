@@ -9,4 +9,8 @@ timm>=0.9.16
 optuna>=3.5
 matplotlib>=3.8
 streamlit>=1.35
+fastapi>=0.165
+uvicorn>=0.55
+python-multipart>=0.0.34  # FastAPI'de dosya yükleme (UploadFile)
 pytest>=8.0
+httpx2>=2.18             # FastAPI TestClient (starlette >= 1.x httpx2 ister)

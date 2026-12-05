@@ -144,6 +144,50 @@ Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı.
 Doğruluk, kesinlik, duyarlılık, **özgüllük** (sınıf bazlı, bire karşı hepsi), F1
 (macro, ana metrik), ağırlıklı F1 ve ROC-AUC (OvR). Tanımlar `src/zeytingoz/metrics.py`.
 
+## Tahmin, API ve arayüz
+
+Model paketi tek bir `.joblib` dosyasıdır: EfficientNet-B0 ağırlıkları + eğitilmiş
+sınıflandırıcı Pipeline'ı (`src/zeytingoz/inference.py`). Görüntü ön işlemesi
+embedding çıkarmayla aynı koddan gelir (`src/zeytingoz/features.py`).
+
+**Geçici geliştirme modeli.** Arayüz geliştirmek için tüm 3.306 görüntüyle (test
+dahil) eğitilir; skorları **raporda kullanılmaz**, dosya adında `dev` geçer:
+```bash
+python scripts/train_dev_model.py            # models/dev_logreg.joblib (logreg, C=0.01)
+```
+
+Hangi paketin yükleneceği `ZEYTINGOZ_MODEL` ortam değişkeniyle seçilir (yerel yol
+veya URL; URL'den indirilen paket `models/cache/` altında önbelleğe alınır).
+Verilmezse `models/dev_logreg.joblib` kullanılır. Deploy'da değişkene modelin
+GitHub Release'teki indirme adresi verilecek (Release henüz yok). Yerel örnek:
+```powershell
+python scripts/train_dev_model.py --model knn          # models/dev_knn.joblib
+$env:ZEYTINGOZ_MODEL = "models/dev_knn.joblib"
+```
+
+```python
+from zeytingoz.inference import Predictor
+Predictor.load().predict("app/examples/healthy.jpg")
+# {'label': 'healthy', 'label_tr': 'Sağlıklı', 'probabilities': {...}, 'confidence': 0.99}
+```
+
+### API (FastAPI)
+
+```bash
+uvicorn api.main:app --port 8000          # repo kökünden
+# Swagger: http://127.0.0.1:8000/docs
+curl http://127.0.0.1:8000/health
+curl -F "file=@app/examples/healthy.jpg;type=image/jpeg" http://127.0.0.1:8000/predict
+```
+
+| Uç nokta | Dönüş |
+|---|---|
+| `GET /health` | 200 model yüklü (`model`, `purpose`, `classes`); 503 model yüklenemedi |
+| `POST /predict` (form alanı `file`) | 200 `label`, `label_tr`, `probabilities`, `confidence` |
+
+Hata kodları: 400 boş dosya, 413 10 MB'tan büyük, 415 içerik türü `image/*` değil,
+422 görüntü bozuk / okunamıyor, 503 model yok.
+
 ## Testler ve görselleştirme
 
 ```bash
