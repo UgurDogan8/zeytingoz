@@ -176,6 +176,15 @@ Remove-Item Env:ZEYTINGOZ_SPLITS_PATH                  # gerçek bölmeye dön
 
 ## Holdout testi ve öğrenme eğrileri
 
+**Protokol: test seti tek kullanımlık.**
+1. Aramalar ve model seçimi yalnızca **train** (gruplu CV) ve **val** üzerinde yapılır.
+2. "Dondurulmuş mu, fine-tune mu?" kararı **val** üzerinde verilir: `scripts/compare_on_val.py`
+   iki yaklaşımı aynı val bölmesinde, aynı metriklerle ve seed ortalaması ± std ile yan yana koyar.
+3. Testte **yalnızca seçilen TEK model** değerlendirilir. Dondurulmuş model seçildiyse
+   `--model/--params` (ve kalibrasyon yöntemi), fine-tune seçildiyse train+val ile yeniden
+   eğitilmiş ağırlıklarla `--finetuned`. İki yol da aynı tek kullanım korumasına ve aynı log'a
+   tabidir; fine-tune için ayrı bir istisna yoktur. Kaybeden yaklaşım testte hiç ölçülmez.
+
 **Holdout testi** model seçim kararından sonra, açık model ve parametrelerle **bir kez**
 çalıştırılır: train+val ile yeniden eğitir, testte değerlendirir.
 ```bash
@@ -190,6 +199,25 @@ python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.00
   `confusion_matrix.png`, `roc_curves.png`, `test_predictions.csv` (md5, path, y_true, y_pred,
   olasılıklar; hata analizi için). Model paketi: `models/final_<model>.joblib`.
 - `--from-results` (arama sonuçlarındaki en iyi konfigürasyon) yalnızca geçici bölmede çalışır.
+
+### Fine-tune (Kaggle GPU) ve val karşılaştırması
+
+`scripts/finetune.py` EfficientNet-B0'ın son blok(lar)ını ve başlığını ham görüntülerden eğitir:
+yalnızca **train** görüntüleri, **val** ile erken durdurma (macro-F1), augmentation yalnızca
+eğitimde (yatay/dikey çevirme, ±15° döndürme, renk değişimi). Test kullanılmaz.
+```bash
+python scripts/finetune.py --seeds 42 43 44                          # GPU; her seed ayrı klasör
+python scripts/finetune.py --subset 12 --epochs 1 --device cpu       # CPU'da hızlı deneme
+python scripts/compare_on_val.py --frozen svm '{"C": 10, "gamma": 0.0005}' --runs effb0_u2
+# fine-tune seçilirse:
+python scripts/finetune.py --refit-trainval --from-run effb0_u2      # epoch = seed'lerin en iyi epoch medyanı
+python scripts/evaluate_holdout.py --finetuned models/finetune/effb0_u2_trainval.pt --dry-run
+```
+Çıktılar: `results/finetune/<çalıştırma>/seed<s>/` (`history.csv`, `val_metrics.json`, `config.json`),
+ağırlıklar `models/finetune/`. Holdout, başka bir bölme dosyasıyla eğitilmiş ya da train+val ile
+yeniden eğitilmemiş ağırlıkları reddeder. Kaggle'da çalıştırmak için
+`notebooks/kaggle_finetune.ipynb` (başındaki hesap / internet / GPU / Secrets talimatlarına bakın;
+repo erişimi `GITHUB_TOKEN` Kaggle secret'ıyla, notebook'ta token yok).
 
 **Öğrenme ve doğrulama eğrileri** yalnızca train bölmesinde, aramalarla aynı 5 gruplu katla:
 ```bash

@@ -103,6 +103,43 @@ def calibration_check(calibration: str | None) -> str | None:
     return None
 
 
+def finetuned_spec(path: Path, dev: bool) -> tuple[str, dict, dict]:
+    """Fine-tune ağırlıklarının holdout'a uygunluğunu denetler: train+val ile yeniden eğitilmiş ve
+    aynı bölme dosyasıyla üretilmiş olmalı (yoksa test görüntüleri eğitimde görülmüş olabilir)."""
+    if not Path(path).exists():
+        sys.exit(f"Ağırlık dosyası yok: {path}")
+    from zeytingoz.finetune import ARCH  # torch yalnızca bu yolda gerekir
+    import torch
+
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    if ckpt.get("arch") != ARCH:
+        sys.exit(f"{path} bir ZeytinGöz fine-tune ağırlık dosyası değil.")
+    meta = ckpt["meta"]
+    if meta.get("split_md5") != file_md5(config.SPLITS_PATH):
+        sys.exit("Ağırlıklar başka bir bölme dosyasıyla eğitilmiş (split_md5 uyuşmuyor); test görüntüleri "
+                 "eğitimde görülmüş olabilir. Aynı bölmeyle yeniden eğitin.")
+    if not meta.get("refit"):
+        message = ("Ağırlıklar train+val ile yeniden eğitilmemiş. Protokol: "
+                   "finetune.py --refit-trainval --from-run <çalıştırma>.")
+        if not dev:
+            sys.exit(message)
+        print(f"UYARI (geçici bölme): {message}")
+    params = {"weights": Path(path).name, "run": meta.get("run"), "refit": meta.get("refit"),
+              "epochs": meta.get("epochs"), "unfreeze_blocks": meta.get("unfreeze_blocks")}
+    return "finetune_effb0", params, meta
+
+
+def predict_finetuned(path: Path, idx_te: pd.DataFrame, device_name: str) -> np.ndarray:
+    from zeytingoz import finetune as ft
+
+    device = ft.get_device(device_name)
+    model, _ = ft.load_checkpoint(path, device)
+    ds = ft.LeafImages(idx_te["path"].tolist(), idx_te["label_id"].to_numpy(), ft.eval_transform())
+    if not (config.RAW_DIR / idx_te["path"].iloc[0]).exists():
+        sys.exit("Ham görüntüler (data/raw) yok; fine-tune modeli görüntülerle değerlendirilir.")
+    return ft.predict_proba(model, ft.make_loader(ds, 32, False, config.SEED, 0), device)
+
+
 # --- Grafikler -----------------------------------------------------------------------
 def plot_confusion(y_true, y_pred, path: Path) -> None:
     labels = [config.CLASS_LABELS_TR[c] for c in config.CLASSES]
@@ -162,10 +199,18 @@ def main(argv: list[str] | None = None) -> dict | None:
     parser.add_argument("--calibration", choices=CALIBRATION_METHODS, default=None,
                         help="Olasılık kalibrasyonu (calibrate_threshold.py'nin seçtiği yöntem). "
                              "Verilmezse aramalardaki varsayılan (svm: Platt, cv=3).")
+    parser.add_argument("--finetuned", type=Path, default=None,
+                        help="Fine-tune seçildiyse: finetune.py --refit-trainval ağırlık dosyası (.pt)")
+    parser.add_argument("--device", default="auto", help="--finetuned için cihaz")
     args = parser.parse_args(argv)
 
     dev = config.using_dev_split()
-    if args.from_results:
+    finetune_meta = None
+    if args.finetuned:
+        if args.model or args.from_results or args.calibration:
+            parser.error("--finetuned, --model / --from-results / --calibration ile birlikte kullanılmaz.")
+        model_name, params, finetune_meta = finetuned_spec(args.finetuned, dev)
+    elif args.from_results:
         if not dev:
             sys.exit("--from-results yalnızca geçici bölmede (ZEYTINGOZ_SPLITS_PATH) kullanılabilir. "
                      "Gerçek holdout testi model seçim kararından sonra açık --model ve --params ile yapılır.")
@@ -188,12 +233,17 @@ def main(argv: list[str] | None = None) -> dict | None:
     y_fit = np.concatenate([y_tr, y_va])
 
     uses = previous_uses(log_path)
-    calibration_note = calibration_check(args.calibration)
+    if finetune_meta is None:
+        calibration_note = calibration_check(args.calibration)
+    else:
+        calibration_note = ("NOT: çekimser kalma eşiği (calibrate_threshold.py) gömülü modeller içindir; "
+                            "fine-tune seçilirse eşik fine-tune'un val olasılıklarından ayrıca seçilmeli.")
     print(f"{'GEÇİCİ bölme (rapora girmez)' if dev else 'GERÇEK bölme'}: {config.SPLITS_PATH}")
-    print(f"Model: {MODEL_LABELS.get(model_name, model_name)} ({model_name}) | parametreler: {params}")
+    label = "EfficientNet-B0 fine-tune" if finetune_meta else MODEL_LABELS.get(model_name, model_name)
+    print(f"Model: {label} ({model_name}) | parametreler: {params}")
     print(f"Eğitim (train+val): {len(y_fit)} görüntü {np.bincount(y_fit, minlength=3).tolist()} | "
           f"test: {len(y_te)} görüntü {np.bincount(y_te, minlength=3).tolist()}  (sınıf sırası {config.CLASSES})")
-    print(f"Kalibrasyon: {args.calibration or 'varsayılan (aramalardaki gibi)'}")
+    print(f"Kalibrasyon: {'yok (softmax, fine-tune)' if finetune_meta else args.calibration or 'varsayılan (aramalardaki gibi)'}")
     if calibration_note:
         print(calibration_note)
     print(f"Çıktılar: {out_dir} | log: {log_path}")
@@ -210,26 +260,29 @@ def main(argv: list[str] | None = None) -> dict | None:
                  "Bilerek tekrar çalıştırmak için --force verin; bu da log'a yazılır.")
 
     set_seed(config.SEED)
-    groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
-    pipeline = build_model(model_name, dict(params), calibration=args.calibration,
-                           calibration_cv=cv_folds(y_fit, groups_fit))  # kalibrasyon katları gruplu
-    start = time.perf_counter()
-    pipeline.fit(X_fit, y_fit)
+    pipeline, start = None, time.perf_counter()
+    if finetune_meta is not None:
+        proba = predict_finetuned(args.finetuned, idx_te, args.device)  # TEST SETİNİN TEK KULLANIMI
+    else:
+        groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
+        pipeline = build_model(model_name, dict(params), calibration=args.calibration,
+                               calibration_cv=cv_folds(y_fit, groups_fit))  # kalibrasyon katları gruplu
+        pipeline.fit(X_fit, y_fit)
+        proba = pipeline.predict_proba(X_te)  # TEST SETİNİN TEK KULLANIMI
     fit_seconds = time.perf_counter() - start
-
-    proba = pipeline.predict_proba(X_te)  # TEST SETİNİN TEK KULLANIMI
-    y_pred = pipeline.classes_[proba.argmax(axis=1)]
+    y_pred = proba.argmax(axis=1)  # sınıf sırası = label_id (0, 1, 2)
     metrics = compute_metrics(y_te, y_pred, proba)
 
     if out_dir.exists():  # --force: önceki çıktılar silinmez, kenara alınır
         out_dir.rename(out_dir.with_name(f"holdout_prev_{datetime.now():%Y%m%d_%H%M%S}"))
     out_dir.mkdir(parents=True)
 
+    calibration_label = "none (softmax)" if finetune_meta else args.calibration or "default"
     commit, dirty = git_state()
     timestamp = datetime.now().isoformat(timespec="seconds")
     report = {
         "timestamp": timestamp, "model": model_name, "params": params, "dev_split": dev,
-        "calibration": args.calibration or "default",
+        "calibration": calibration_label,
         "split_file": str(config.SPLITS_PATH), "split_md5": file_md5(config.SPLITS_PATH),
         "git_commit": commit, "git_dirty": dirty, "n_trainval": int(len(y_fit)), "n_test": int(len(y_te)),
         "fit_seconds": round(fit_seconds, 2), "metrics": metrics, "per_class": per_class_report(y_te, y_pred),
@@ -249,13 +302,15 @@ def main(argv: list[str] | None = None) -> dict | None:
     plot_roc(y_te, proba, out_dir / "roc_curves.png")
 
     row = {"timestamp": timestamp, "model": model_name, "params": json.dumps(params, sort_keys=True),
-           "calibration": args.calibration or "default",
+           "calibration": calibration_label,
            "git_commit": commit, "git_dirty": dirty, "split_file": str(config.SPLITS_PATH),
            "split_md5": report["split_md5"], "n_trainval": len(y_fit), "n_test": len(y_te),
            "f1_macro": round(metrics["f1_macro"], 6), "forced": already_used, "dev_split": dev}
     pd.concat([uses, pd.DataFrame([row])], ignore_index=True)[LOG_COLUMNS].to_csv(log_path, index=False)
 
-    if not args.no_bundle:
+    if pipeline is None:
+        print("Fine-tune modeli: uygulama paketi (Predictor) gömülü modeller içindir; paket üretilmedi.")
+    elif not args.no_bundle:
         name = f"dev_holdout_{model_name}.joblib" if dev else f"final_{model_name}.joblib"
         save_bundle(config.MODELS_DIR / name, pipeline, model_name, params,
                     purpose="dev" if dev else "final", trained_on="train+val", n_samples=len(y_fit))
