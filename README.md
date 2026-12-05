@@ -177,6 +177,25 @@ python scripts/learning_curves.py --model svm --params '{"C": 10, "gamma": 0.000
 (logreg/svm `C`, knn `n_neighbors`, rf `max_features`, hgb `learning_rate`, mlp `alpha`);
 `--param` ile değiştirilebilir.
 
+## Kalibrasyon ve çekimser kalma eşiği
+
+Model **train** ile eğitilir, **val** bölmesinde değerlendirilir; test seti kullanılmaz.
+```bash
+python scripts/calibrate_threshold.py --model svm --params '{"C": 10, "gamma": 0.0005}'
+python scripts/calibrate_threshold.py --model svm --params '{"C": 10, "gamma": 0.0005}' --rule coverage --target 0.9
+```
+- Kalibrasyon yöntemleri `build_model(calibration=...)` ile tek yerden kurulur:
+  `none` (kalibrasyon yok; svm'de olasılıklar softmax(decision_function), kalibre edilmemiş),
+  `sigmoid` ve `isotonic` (ham sınıflandırıcıyı, svm'de iç SVC'yi, saran **tek** katman; katlar
+  gruplu CV). Verilmezse aramalardaki varsayılan kullanılır (svm: Platt, cv=3).
+- Val'de ECE, log-loss, Brier ve güvenilirlik diyagramı; en düşük ECE'li yöntem seçilir
+  (fark 0,005'ten küçükse daha basit olan).
+- Kapsama–doğruluk eğrisinden eşik **önceden belirlenmiş kuralla** seçilir. Varsayılan:
+  cevap verilen örneklerde doğruluk ≥ %97 olan en düşük eşik.
+- Sonuç `results/calibration/abstain_threshold.json`; `config.ABSTAIN_THRESHOLD` bu dosyayı
+  okur (yoksa 0,60). Son model **aynı kalibrasyonla** paketlenmelidir:
+  `evaluate_holdout.py ... --calibration <seçilen yöntem>` (uyuşmazsa script uyarır).
+
 ## Metrikler
 
 Doğruluk, kesinlik, duyarlılık, **özgüllük** (sınıf bazlı, bire karşı hepsi), F1

@@ -1,4 +1,5 @@
 """Proje genelinde ortak ayarlar. Tüm scriptler yolları ve sabitleri buradan alır."""
+import json
 import os
 from pathlib import Path
 
@@ -62,9 +63,26 @@ MODEL_RELEASE = {
 }
 # Repo gizli olduğu için Release dosyası token'la indirilir (Streamlit secrets veya ortam değişkeni).
 GITHUB_TOKEN_KEY = "GITHUB_TOKEN"
-# Güven bu eşiğin altındaysa uygulama "Emin değilim" der. GEÇİCİ değer: kalibrasyon
-# görevinde val bölmesinden seçilecek.
-ABSTAIN_THRESHOLD = 0.60
+# Güven bu eşiğin altındaysa uygulama "Emin değilim" der. Eşik scripts/calibrate_threshold.py
+# ile val bölmesinden seçilir ve CALIBRATION_JSON'a yazılır; dosya yoksa geçici değer 0.60.
+# Yalnızca GERÇEK bölmenin JSON'u okunur (geçici bölmeninki results/dev/ altındadır).
+DEFAULT_ABSTAIN_THRESHOLD = 0.60
+CALIBRATION_JSON = RESULTS_DIR / "calibration" / "abstain_threshold.json"
+
+
+def load_abstain_threshold(path: Path = CALIBRATION_JSON) -> float:
+    if not Path(path).exists():
+        return DEFAULT_ABSTAIN_THRESHOLD
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("dev_split"):
+        raise ValueError(f"{path} geçici bölmeyle üretilmiş; uygulamada kullanılamaz.")
+    threshold = float(data["threshold"])
+    if not 0.0 < threshold < 1.0:
+        raise ValueError(f"{path}: eşik (0, 1) aralığında olmalı, gelen {threshold}.")
+    return threshold
+
+
+ABSTAIN_THRESHOLD = load_abstain_threshold()
 MAX_UPLOAD_MB = 10  # API ve Streamlit için en büyük görüntü dosyası; telefon fotoğrafları genelde 2-6 MB
 
 

@@ -111,10 +111,11 @@ def render_result(result: dict) -> None:
     for cls in config.CLASSES:
         p = result["probabilities"][cls]
         st.progress(p, text=f"{config.CLASS_LABELS_TR[cls]} — {pct(p)}")
-    st.caption(
-        f"Güven {pct(config.ABSTAIN_THRESHOLD)} altındaysa uygulama çekimser kalır. "
-        "Bu eşik geçicidir; kalibrasyondan sonra doğrulama bölmesinden seçilecek."
-    )
+    if config.CALIBRATION_JSON.exists():
+        source = "Eşik doğrulama bölmesinden önceden belirlenen kuralla seçildi."
+    else:
+        source = "Bu eşik geçicidir; kalibrasyondan sonra doğrulama bölmesinden seçilecek."
+    st.caption(f"Güven {pct(config.ABSTAIN_THRESHOLD)} altındaysa uygulama çekimser kalır. {source}")
 
 
 def render_recommendation(result: dict) -> None:

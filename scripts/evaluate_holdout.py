@@ -17,6 +17,8 @@ Geçici bölmede (ZEYTINGOZ_SPLITS_PATH) tüm çıktılar results/dev/ altına y
     roc_curves.png          sınıf başına ROC (bire karşı hepsi)
     test_predictions.csv    md5, path, y_true, y_pred, sınıf adları, olasılıklar (hata analizi için)
 Ayrıca model paketi: models/final_<model>.joblib (geçici bölmede models/dev_holdout_<model>.joblib).
+--calibration ile paket, calibrate_threshold.py'nin seçtiği kalibrasyonla (train+val gruplu katları) kurulur;
+uygulamadaki çekimser kalma eşiği o kalibre olasılıklara göre seçildiği için ikisi aynı olmalı.
 
 Kullanım:
     python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run
@@ -42,14 +44,15 @@ from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_split  # noqa: E402
 from zeytingoz.inference import save_bundle  # noqa: E402
 from zeytingoz.metrics import compute_metrics, per_class_report  # noqa: E402
-from zeytingoz.models import MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.objective import cv_folds  # noqa: E402
 from zeytingoz.plotting import SEQUENTIAL_CMAP, TEXT, TEXT_2, legend, save, style_axes  # noqa: E402
 from zeytingoz.results import load_search_results  # noqa: E402
 from zeytingoz.utils import set_seed  # noqa: E402
 
 import matplotlib.pyplot as plt  # noqa: E402  (plotting Agg arka ucunu ayarladıktan sonra)
 
-LOG_COLUMNS = ["timestamp", "model", "params", "git_commit", "git_dirty", "split_file", "split_md5",
+LOG_COLUMNS = ["timestamp", "model", "params", "calibration", "git_commit", "git_dirty", "split_file", "split_md5",
                "n_trainval", "n_test", "f1_macro", "forced", "dev_split"]
 
 
@@ -86,6 +89,18 @@ def describe_uses(uses: pd.DataFrame) -> str:
         f"  - {r.timestamp} | {r.model} {r.params} | commit {str(r.git_commit)[:10]} | macro-F1 {r.f1_macro:.4f}"
         for r in uses.itertuples()
     )
+
+
+def calibration_check(calibration: str | None) -> str | None:
+    """Kalibrasyon JSON'undaki yöntemle uyuşmazlık varsa uyarı metni (eşik o yönteme göre seçildi)."""
+    path = config.output_dir("calibration", "abstain_threshold.json")
+    if not path.exists():
+        return None
+    chosen = json.loads(path.read_text(encoding="utf-8")).get("calibration")
+    if chosen != calibration:
+        return (f"UYARI: çekimser kalma eşiği '{chosen}' kalibrasyonuyla seçildi ({path}); "
+                f"bu çalıştırma '{calibration or 'varsayılan'}' kullanıyor. Aynı yöntem için --calibration {chosen} verin.")
+    return None
 
 
 # --- Grafikler -----------------------------------------------------------------------
@@ -144,6 +159,9 @@ def main(argv: list[str] | None = None) -> dict | None:
     parser.add_argument("--dry-run", action="store_true", help="Neyin çalışacağını göster; test setine dokunma")
     parser.add_argument("--force", action="store_true", help="Test daha önce kullanıldıysa yine de çalıştır")
     parser.add_argument("--no-bundle", action="store_true", help="Model paketini kaydetme")
+    parser.add_argument("--calibration", choices=CALIBRATION_METHODS, default=None,
+                        help="Olasılık kalibrasyonu (calibrate_threshold.py'nin seçtiği yöntem). "
+                             "Verilmezse aramalardaki varsayılan (svm: Platt, cv=3).")
     args = parser.parse_args(argv)
 
     dev = config.using_dev_split()
@@ -170,10 +188,14 @@ def main(argv: list[str] | None = None) -> dict | None:
     y_fit = np.concatenate([y_tr, y_va])
 
     uses = previous_uses(log_path)
+    calibration_note = calibration_check(args.calibration)
     print(f"{'GEÇİCİ bölme (rapora girmez)' if dev else 'GERÇEK bölme'}: {config.SPLITS_PATH}")
     print(f"Model: {MODEL_LABELS.get(model_name, model_name)} ({model_name}) | parametreler: {params}")
     print(f"Eğitim (train+val): {len(y_fit)} görüntü {np.bincount(y_fit, minlength=3).tolist()} | "
           f"test: {len(y_te)} görüntü {np.bincount(y_te, minlength=3).tolist()}  (sınıf sırası {config.CLASSES})")
+    print(f"Kalibrasyon: {args.calibration or 'varsayılan (aramalardaki gibi)'}")
+    if calibration_note:
+        print(calibration_note)
     print(f"Çıktılar: {out_dir} | log: {log_path}")
     if len(uses):
         print(f"Test seti daha önce {len(uses)} kez kullanıldı:\n{describe_uses(uses)}")
@@ -188,7 +210,9 @@ def main(argv: list[str] | None = None) -> dict | None:
                  "Bilerek tekrar çalıştırmak için --force verin; bu da log'a yazılır.")
 
     set_seed(config.SEED)
-    pipeline = build_model(model_name, dict(params))
+    groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
+    pipeline = build_model(model_name, dict(params), calibration=args.calibration,
+                           calibration_cv=cv_folds(y_fit, groups_fit))  # kalibrasyon katları gruplu
     start = time.perf_counter()
     pipeline.fit(X_fit, y_fit)
     fit_seconds = time.perf_counter() - start
@@ -205,6 +229,7 @@ def main(argv: list[str] | None = None) -> dict | None:
     timestamp = datetime.now().isoformat(timespec="seconds")
     report = {
         "timestamp": timestamp, "model": model_name, "params": params, "dev_split": dev,
+        "calibration": args.calibration or "default",
         "split_file": str(config.SPLITS_PATH), "split_md5": file_md5(config.SPLITS_PATH),
         "git_commit": commit, "git_dirty": dirty, "n_trainval": int(len(y_fit)), "n_test": int(len(y_te)),
         "fit_seconds": round(fit_seconds, 2), "metrics": metrics, "per_class": per_class_report(y_te, y_pred),
@@ -224,6 +249,7 @@ def main(argv: list[str] | None = None) -> dict | None:
     plot_roc(y_te, proba, out_dir / "roc_curves.png")
 
     row = {"timestamp": timestamp, "model": model_name, "params": json.dumps(params, sort_keys=True),
+           "calibration": args.calibration or "default",
            "git_commit": commit, "git_dirty": dirty, "split_file": str(config.SPLITS_PATH),
            "split_md5": report["split_md5"], "n_trainval": len(y_fit), "n_test": len(y_te),
            "f1_macro": round(metrics["f1_macro"], 6), "forced": already_used, "dev_split": dev}

@@ -4,9 +4,21 @@ Her model StandardScaler ile başlayan bir Pipeline'dır. Böylece ölçekleyici
 HistGradientBoosting'deki PCA) her CV katında yalnızca o katın eğitim kısmına fit
 edilir, veri sızıntısı olmaz. Ağaç tabanlı modeller ölçeklemeden etkilenmez; tek
 tip olsun diye onlarda da var.
+
+Olasılık kalibrasyonu (`calibration`) tek yerden, bu fabrikada çözülür:
+- None (varsayılan): aramalardaki davranış. svm = SVC + Platt (sigmoid, cv=3); diğerleri
+  kendi predict_proba'sı. Arama sonuçları bununla üretildi; DEĞİŞTİRMEYİN.
+- "none": kalibrasyon yok. svm'de SVC'nin predict_proba'sı olmadığı için olasılıklar
+  softmax(decision_function) ile üretilir (DecisionSoftmax) - bunlar KALİBRE EDİLMEMİŞ skorlardır.
+- "sigmoid" / "isotonic": ham sınıflandırıcıyı (svm'de iç SVC) TEK bir
+  CalibratedClassifierCV katmanı sarar; katlar `calibration_cv` ile verilir (gruplu CV katları).
+  svm'de varsayılan Platt katmanının yerine geçer, üstüne eklenmez.
 """
 from __future__ import annotations
 
+import numpy as np
+from scipy.special import softmax
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.decomposition import PCA
 from sklearn.dummy import DummyClassifier
@@ -21,6 +33,7 @@ from sklearn.svm import SVC
 from . import config
 
 MODEL_NAMES = ["logreg", "svm", "rf", "knn", "hgb", "mlp"]
+CALIBRATION_METHODS = ["none", "sigmoid", "isotonic"]
 
 MODEL_LABELS = {
     "logreg": "Lojistik Regresyon",
@@ -38,12 +51,51 @@ def decode_hidden_layers(value: str) -> tuple[int, ...]:
     return tuple(int(v) for v in str(value).split("-"))
 
 
-def build_model(name: str, params: dict | None = None, seed: int = config.SEED, n_jobs: int = -1) -> Pipeline:
+class DecisionSoftmax(ClassifierMixin, BaseEstimator):
+    """predict_proba'sı olmayan bir sınıflandırıcı için softmax(decision_function).
+
+    Yalnızca "kalibrasyonsuz" karşılaştırma tabanı içindir: çıktılar olasılık gibi toplanır
+    (toplam 1) ama KALİBRE EDİLMEMİŞTİR.
+    """
+
+    proba_source = "softmax(decision_function)"
+
+    def __init__(self, estimator=None):
+        self.estimator = estimator
+
+    def fit(self, X, y):
+        self.estimator_ = clone(self.estimator).fit(X, y)
+        self.classes_ = self.estimator_.classes_
+        return self
+
+    def decision_function(self, X):
+        return self.estimator_.decision_function(X)
+
+    def predict_proba(self, X):
+        return softmax(np.asarray(self.decision_function(X), dtype=float), axis=1)
+
+    def predict(self, X):
+        return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+def build_model(
+    name: str,
+    params: dict | None = None,
+    seed: int = config.SEED,
+    n_jobs: int = -1,
+    calibration: str | None = None,
+    calibration_cv=3,
+) -> Pipeline:
     """Model adı ve hiperparametrelerden eğitilmeye hazır bir Pipeline döndürür.
 
     n_jobs yalnızca kendi içinde paralel çalışabilen modellere (rf, knn) geçer.
     CV katları zaten paralel koşuyorsa 1 verin, yoksa işlemci aşırı yüklenir.
+    calibration: None | "none" | "sigmoid" | "isotonic" (modül açıklamasına bakın).
+    calibration_cv: kalibrasyon katları; gruplu CV için objective.cv_folds(y, groups) listesi
+    verin (Pipeline'a verilen X ile aynı satır sırası).
     """
+    if calibration not in (None, *CALIBRATION_METHODS):
+        raise ValueError(f"Bilinmeyen kalibrasyon: {calibration}. Seçenekler: {CALIBRATION_METHODS}")
     p = dict(params or {})
     steps: list = [("scaler", StandardScaler())]
 
@@ -51,8 +103,11 @@ def build_model(name: str, params: dict | None = None, seed: int = config.SEED, 
         clf = LogisticRegression(max_iter=5000, random_state=seed, **p)
     elif name == "svm":
         # SVC(probability=True) yeni scikit-learn'de kaldırılıyor; olasılıklar için
-        # Platt (sigmoid) kalibrasyonu açıkça yapılır. Uygulamadaki güven skorları buradan gelir.
-        clf = CalibratedClassifierCV(SVC(kernel="rbf", random_state=seed, **p), method="sigmoid", cv=3, ensemble=False)
+        # Platt (sigmoid) kalibrasyonu açıkça yapılır (calibration=None). Kalibrasyon yöntemi
+        # verilirse aşağıda ham SVC TEK katmanla sarılır.
+        clf = SVC(kernel="rbf", random_state=seed, **p)
+        if calibration is None:
+            clf = CalibratedClassifierCV(clf, method="sigmoid", cv=3, ensemble=False)
     elif name == "rf":
         clf = RandomForestClassifier(n_jobs=n_jobs, random_state=seed, **p)
     elif name == "knn":
@@ -74,6 +129,11 @@ def build_model(name: str, params: dict | None = None, seed: int = config.SEED, 
         clf = DummyClassifier(random_state=seed, **p)
     else:
         raise ValueError(f"Bilinmeyen model: {name}. Seçenekler: {MODEL_NAMES + ['dummy']}")
+
+    if calibration in ("sigmoid", "isotonic"):
+        clf = CalibratedClassifierCV(clf, method=calibration, cv=calibration_cv, ensemble=False)
+    elif calibration == "none" and not hasattr(clf, "predict_proba"):
+        clf = DecisionSoftmax(clf)
 
     steps.append(("clf", clf))
     return Pipeline(steps)
