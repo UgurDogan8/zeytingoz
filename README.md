@@ -328,7 +328,9 @@ Uygulama modeli doğrudan çağırır (API'nin açık olması gerekmez). Sekmele
 
 **Örnek görüntüler** (`app/examples/`) şimdilik her sınıftan birer tane. `splits.csv`
 gelince **test bölmesinden yeniden seçilecek**, böylece demoda son model bu
-görüntüleri eğitimde görmemiş olur (ayrıntı: `app/examples/README.md`).
+görüntüleri eğitimde görmemiş olur: `python scripts/select_app_examples.py` (her sınıftan bir,
+beyaz zeminli, ahşap zemin hiç; seçim ve kural `app/examples/selection.json`'a yazılır;
+ayrıntı: `app/examples/README.md`).
 
 Streamlit kurulu paketleri (`zeytingoz`) yalnızca açılışta yükler; `src/` altında
 değişiklik yaptıysanız uygulamayı yeniden başlatın.

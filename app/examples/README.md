@@ -13,7 +13,16 @@ görünür olanlar. Ahşap masa kümesinden seçilmedi (bkz. `docs/on_isleme.md`
 plan kısayolu).
 
 **Geçici:** `splits.csv` gelince örnekler **test** bölmesinden yeniden seçilecek;
-böylece demo sırasında son model bu görüntüleri eğitimde görmemiş olur.
+böylece demo sırasında son model bu görüntüleri eğitimde görmemiş olur:
+```powershell
+python scripts/select_app_examples.py      # app/examples/healthy.jpg, ... + selection.json
+```
+Belirtisi görünmeyen bir seçim olursa o görüntünün md5'ini (`selection.json`'da) `--exclude`
+ile verip yeniden çalıştırın; atlananlar da JSON'a yazılır.
+Kural: zemin, görüntünün kenar çerçevesinin renginden bulunur (beyaz / ahşap / diğer);
+öncelik beyaz > diğer, ahşap hiç seçilmez; aynı öncelikteki adaylardan seed 42 ile biri.
+Seçilen md5'ler ve kural `selection.json`'a yazılır. Script geçici bölmede buraya yazmayı
+reddeder. Çalıştırdıktan sonra yukarıdaki tabloyu güncelleyin.
 
 Kaynak: Uğuz, S., & Uysal, N. (2021). Classification of olive leaf diseases using
 deep convolutional neural networks. *Neural Computing and Applications*, 33(9),
