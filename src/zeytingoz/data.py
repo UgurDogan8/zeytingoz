@@ -11,10 +11,30 @@ Ekip içi sözleşme:
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import numpy as np
 import pandas as pd
 
 from . import config
+
+_FORBIDDEN_SPLITS: set[str] = set()
+
+
+@contextmanager
+def forbid_splits(*splits: str) -> Iterator[None]:
+    """Blok içinde bu bölmelerin load_split ile yüklenmesini yasaklar.
+
+    Ör. scripts/post_search.py tüm adımları forbid_splits("test") içinde çalıştırır;
+    bir adım test bölmesini isterse PermissionError ile durur.
+    """
+    added = set(splits) - _FORBIDDEN_SPLITS
+    _FORBIDDEN_SPLITS.update(added)
+    try:
+        yield
+    finally:
+        _FORBIDDEN_SPLITS.difference_update(added)
 
 
 def load_embeddings(backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
@@ -29,6 +49,8 @@ def load_embeddings(backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.nda
 
 def load_split(split: str, backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
     """splits.csv'ye göre tek bir bölmeyi (train / val / test) döndürür."""
+    if split in _FORBIDDEN_SPLITS:
+        raise PermissionError(f"'{split}' bölmesinin yüklenmesi bu çalışmada yasak (data.forbid_splits).")
     if not config.SPLITS_PATH.exists():
         raise FileNotFoundError(
             f"{config.SPLITS_PATH} yok. Önce train/val/test bölmesini üretin (md5, split sütunları)."

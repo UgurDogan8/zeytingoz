@@ -163,6 +163,22 @@ python scripts/analyze_optuna.py        # results/optuna.db -> results/figures/o
 Önem ve slice grafiklerinde 5 seed'in denemeleri birleştirilir. Geçici bölmede
 `results/smoke/optuna.db` okunur, grafik başlıklarında "[DENEME]" yazar.
 
+### Arama sonrası adımlar (tek komut)
+
+Üç arama bitince `post_search.py` önce sonuçları kontrol eder: üç CSV ve `optuna.db` var mı,
+her yöntem / model / seed bütçe kadar deneme içeriyor mu. Eksik varsa hangi
+yöntem/model/seed'in eksik olduğunu yazıp durur. Kontrol geçerse sırayla
+`analyze_optuna.py`, `learning_curves.py` ve `calibrate_threshold.py` çalışır. Bir adım hata
+verirse durur ve sonunda her adımın süresini ve yazdığı dosyaları özetler. Model ve
+parametreler **elle** verilir; en iyi model otomatik seçilmez. Test bölmesi hiçbir adımda
+yüklenmez (`data.forbid_splits("test")`; yüklemeye kalkan adım hata verir).
+```powershell
+python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run   # sırayı göster
+python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --n-jobs 5
+```
+Geçici bölmede `results/smoke/` kontrol edilir; smoke aramalar için `--models logreg knn --max-trials 3`
+(`--max-trials` gerçek bölmede reddedilir).
+
 ## Geçici bölme (yalnızca script denemek için)
 
 Gerçek `splits.csv` gelmeden script'leri denemek için rehberdeki A9 koduyla geçici
