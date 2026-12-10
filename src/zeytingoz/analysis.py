@@ -33,7 +33,10 @@ def load_search_results(results_dir: str | Path = config.RESULTS_DIR) -> pd.Data
     files = sorted(Path(results_dir).glob("*_results.csv"))
     if not files:
         return pd.DataFrame()
-    return pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    results = pd.concat([pd.read_csv(f, dtype={"protocol_hash": str}) for f in files], ignore_index=True)
+    if "protocol_hash" in results and (results["protocol_hash"].isna().any() or results["protocol_hash"].nunique() > 1):
+        raise ValueError("Arama sonuçları eksik veya farklı protocol_hash değerleri içeriyor.")
+    return results
 
 
 def _ordered(methods) -> list[str]:

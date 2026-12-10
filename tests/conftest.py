@@ -23,9 +23,21 @@ from PIL import Image
 from zeytingoz import config
 from zeytingoz.data import load_embeddings
 from zeytingoz.inference import save_bundle
+from zeytingoz.metrics import METRIC_NAMES
+from zeytingoz.objective import N_SPLITS
 from zeytingoz.models import build_model, group_fit_params
 
 EMB_DIM = 1280
+
+
+def fake_search_scores(value=0.5):
+    return {
+        **{f"{metric}_{part}": value if part == "mean" else 0.0
+           for metric in METRIC_NAMES for part in ("mean", "std")},
+        "fold_f1_macro": json.dumps([value] * N_SPLITS), "fit_seconds": 0.01, "wall_seconds": 0.01,
+    }
+
+
 
 # Küçük veride çalışsın diye bazı modellere hafif ayar (ör. PCA 128 bileşen 90 örnekten fazla).
 TINY_PARAMS = {

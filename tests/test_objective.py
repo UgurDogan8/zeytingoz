@@ -49,5 +49,5 @@ def test_evaluate_returns_all_columns_and_is_deterministic():
     assert a["fold_f1_macro"] == b["fold_f1_macro"]
     assert len(json.loads(a["fold_f1_macro"])) == 5
     assert 0.9 < a["f1_macro_mean"] <= 1.0
-    row = make_row("grid", "logreg", 42, 0, {"C": 1.0}, a)
+    row = make_row("grid", "logreg", 42, 0, {"C": 1.0}, a, "0" * 64)
     assert set(RESULT_COLUMNS) == set(row)

@@ -3,15 +3,16 @@
 Arama sonuçları gerçek arama yapılmadan, doğru biçimde elle kurulur (hızlı olsun diye):
 logreg, --max-trials 2 -> grid 1 seed, random ve bayes 5 seed x 2 deneme.
 """
+import shutil
+
 import numpy as np
 import optuna
 import pandas as pd
 import pytest
-from optuna.distributions import CategoricalDistribution, FloatDistribution
 
-from conftest import load_script
-from zeytingoz import config, data
-from zeytingoz.search import METHODS
+from conftest import fake_search_scores, load_script
+from zeytingoz import config, data, search
+from zeytingoz.protocol import method_seeds
 
 SMOKE = ["--models", "logreg", "--max-trials", "2"]
 MODEL = ["--model", "logreg", "--params", '{"C": 0.01}']
@@ -22,31 +23,28 @@ def post():
     return load_script("post_search")
 
 
-def _write_fake_results(base, models=("logreg",), n=2):
-    base.mkdir(parents=True, exist_ok=True)
-    rng = np.random.default_rng(0)
-    storage = f"sqlite:///{(base / 'optuna.db').as_posix()}"
-    dists = {"C": FloatDistribution(1e-4, 10.0, log=True), "class_weight": CategoricalDistribution([None, "balanced"])}
-    for method in METHODS:
-        seeds = [config.SEED] if method == "grid" else config.SEEDS
-        rows = [{"method": method, "model": m, "seed": s, "trial": t, "params": "{}",
-                 "f1_macro_mean": rng.uniform(0.8, 0.95)}
-                for m in models for s in seeds for t in range(n)]
-        pd.DataFrame(rows).to_csv(base / f"{method}_results.csv", index=False)
-    optuna.logging.set_verbosity(optuna.logging.WARNING)
-    for m in models:
-        for s in config.SEEDS:
-            study = optuna.create_study(study_name=f"{m}_seed{s}", storage=storage, direction="maximize")
-            for _ in range(n):
-                study.add_trial(optuna.trial.create_trial(
-                    params={"C": float(10 ** rng.uniform(-4, 1)), "class_weight": [None, "balanced"][rng.integers(2)]},
-                    distributions=dists, value=float(rng.uniform(0.8, 0.95))))
+@pytest.fixture(scope="session")
+def fake_search_results(tmp_path_factory, evaluation_split_file):
+    base = tmp_path_factory.mktemp("post_search")
+
+    def fake_evaluate(model, params, *args, **kwargs):
+        value = 0.85 + np.log10(params["C"]) / 100
+        return fake_search_scores(float(value))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config, "SPLITS_PATH", evaluation_split_file)
+        patch.setattr(search, "evaluate", fake_evaluate)
+        X, y, index = data.load_split("train")
+        for method in search.METHODS:
+            for seed in method_seeds(method):
+                search.run(method, "logreg", seed, X, y, index["group_id"].to_numpy(), out_dir=base, max_trials=2)
+    return base
 
 
 @pytest.fixture
-def smoke_results(dev_split):
-    base = config.RESULTS_DIR / "smoke"  # geçici bölmede post_search'ün baktığı yer
-    _write_fake_results(base)
+def smoke_results(dev_split, fake_search_results):
+    base = config.RESULTS_DIR / "smoke"
+    shutil.copytree(fake_search_results, base)
     return base
 
 

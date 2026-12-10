@@ -13,14 +13,18 @@ import time
 from datetime import datetime
 
 import numpy as np
-from joblib import Parallel, delayed
+from joblib import Parallel, delayed, parallel_config
 from sklearn.model_selection import StratifiedGroupKFold
+from threadpoolctl import threadpool_limits
 
 from . import config
 from .metrics import METRIC_NAMES, compute_metrics
 from .models import build_model, group_fit_params
 
 N_SPLITS = 5
+MODEL_N_JOBS = 1
+NATIVE_THREADS = 1
+OPTIMIZATION_METRIC = "f1_macro_mean"
 
 
 def cv_folds(y, groups, cv_seed: int = config.SEED, n_splits: int = N_SPLITS):
@@ -60,14 +64,15 @@ def evaluate(
     groups = np.asarray(groups)
     if groups.shape != (len(y),):
         raise ValueError("Dış CV için her örneğe bir group_id verilmeli.")
-    folds = folds if folds is not None else cv_folds(y, groups, cv_seed)
+    folds = list(folds) if folds is not None else cv_folds(y, groups, cv_seed)
     if any(set(groups[tr]) & set(groups[te]) for tr, te in folds):
         raise ValueError("Dış CV eğitim ve doğrulama grupları kesişiyor.")
-    model_n_jobs = 1 if n_jobs != 1 else -1
     start = time.perf_counter()
-    results = Parallel(n_jobs=n_jobs)(
-        delayed(_fit_one_fold)(model_name, params, X, y, groups, tr, te, model_seed, model_n_jobs) for tr, te in folds
-    )
+    with threadpool_limits(limits=NATIVE_THREADS), parallel_config(backend="loky", inner_max_num_threads=NATIVE_THREADS):
+        results = Parallel(n_jobs=n_jobs)(
+            delayed(_fit_one_fold)(model_name, params, X, y, groups, tr, te, model_seed, MODEL_N_JOBS)
+            for tr, te in folds
+        )
     wall = time.perf_counter() - start
 
     per_fold = [m for m, _ in results]
@@ -82,7 +87,8 @@ def evaluate(
     return out
 
 
-def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, scores: dict) -> dict:
+def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, scores: dict,
+             protocol_hash: str) -> dict:
     """Arama sonuç CSV'lerinin ortak satır formatı."""
     return {
         "method": method,
@@ -90,13 +96,14 @@ def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, 
         "seed": seed,
         "trial": trial,
         "params": json.dumps(params, sort_keys=True),
+        "protocol_hash": protocol_hash,
         **scores,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
 
 
 RESULT_COLUMNS = (
-    ["method", "model", "seed", "trial", "params"]
+    ["method", "model", "seed", "trial", "params", "protocol_hash"]
     + [f"{m}_{s}" for m in METRIC_NAMES for s in ("mean", "std")]
     + ["fold_f1_macro", "fit_seconds", "wall_seconds", "timestamp"]
 )

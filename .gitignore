@@ -27,3 +27,4 @@ Thumbs.db
 .cache/
 results/dev/
 results/smoke/
+results/.hpo.lock
