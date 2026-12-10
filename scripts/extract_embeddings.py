@@ -27,6 +27,7 @@ from torch.utils.data import DataLoader, Dataset
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
 from zeytingoz.features import build_transform, create_backbone, embed_batch, preprocess  # noqa: E402
+from zeytingoz.grouping import apply_manual_group_merges  # noqa: E402
 from zeytingoz.utils import get_device, get_logger, set_seed  # noqa: E402
 
 log = get_logger()
@@ -97,8 +98,9 @@ def main() -> None:
         sys.exit("Embedding'lerde NaN/inf var, çıktı yazılmadı.")
 
     index["group_id"] = near_duplicate_groups(X, config.NEAR_DUP_COS)
+    index = apply_manual_group_merges(index)
     n_grouped = int(index["group_id"].duplicated(keep=False).sum())
-    log.info(f"Yakın kopya grupları (cos > {config.NEAR_DUP_COS}): {n_grouped} görüntü, "
+    log.info(f"Yakın kopya grupları (cos > {config.NEAR_DUP_COS} ve manuel MD5 çiftleri): {n_grouped} görüntü, "
              f"{index['group_id'].nunique()} grup")
 
     config.PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
