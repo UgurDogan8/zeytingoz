@@ -6,17 +6,17 @@ edilir, veri sızıntısı olmaz. Ağaç tabanlı modeller ölçeklemeden etkile
 tip olsun diye onlarda da var.
 
 Olasılık kalibrasyonu (`calibration`) tek yerden, bu fabrikada çözülür:
-- None (varsayılan): aramalardaki davranış. svm = SVC + Platt (sigmoid, cv=3); diğerleri
-  kendi predict_proba'sı. Arama sonuçları bununla üretildi; DEĞİŞTİRMEYİN.
+- None (varsayılan): svm = ölçekleyici + SVC, 3 katlı gruplu sigmoid kalibrasyonla;
+  diğerleri kendi predict_proba'sı.
 - "none": kalibrasyon yok. svm'de SVC'nin predict_proba'sı olmadığı için olasılıklar
   softmax(decision_function) ile üretilir (DecisionSoftmax) - bunlar KALİBRE EDİLMEMİŞ skorlardır.
-- "sigmoid" / "isotonic": ham sınıflandırıcıyı (svm'de iç SVC) TEK bir
-  CalibratedClassifierCV katmanı sarar; katlar `calibration_cv` ile verilir (gruplu CV katları).
-  svm'de varsayılan Platt katmanının yerine geçer, üstüne eklenmez.
+- "sigmoid" / "isotonic": tek bir CalibratedClassifierCV katmanı kullanır.
+  SVM'de bu katman ölçekleyici ile SVC'yi birlikte sarar.
 """
 from __future__ import annotations
 
 import numpy as np
+from pandas import isna
 from scipy.special import softmax
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.calibration import CalibratedClassifierCV
@@ -24,6 +24,7 @@ from sklearn.decomposition import PCA
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
@@ -34,6 +35,8 @@ from . import config
 
 MODEL_NAMES = ["logreg", "svm", "rf", "knn", "hgb", "mlp"]
 CALIBRATION_METHODS = ["none", "sigmoid", "isotonic"]
+SVM_CALIBRATION_SPLITS = 3
+SVM_CALIBRATION_SEED = 42
 
 MODEL_LABELS = {
     "logreg": "Lojistik Regresyon",
@@ -72,10 +75,56 @@ class DecisionSoftmax(ClassifierMixin, BaseEstimator):
         return self.estimator_.decision_function(X)
 
     def predict_proba(self, X):
-        return softmax(np.asarray(self.decision_function(X), dtype=float), axis=1)
+        scores = np.asarray(self.decision_function(X), dtype=float)
+        if scores.ndim == 1:
+            scores = np.column_stack((-scores, scores))
+        return softmax(scores, axis=1)
 
     def predict(self, X):
         return self.classes_[self.predict_proba(X).argmax(axis=1)]
+
+
+class GroupedSVMCalibration(CalibratedClassifierCV):
+    """Her fit girdisi için yerel, grup güvenli kalibrasyon katları üretir."""
+
+    def fit(self, X, y, sample_weight=None, *, groups=None):
+        y = np.asarray(y)
+        groups = np.asarray(groups)
+        if (groups.shape != (len(y),) or isna(groups).any()
+                or any(isinstance(g, str) and not g.strip() for g in groups)):
+            raise ValueError("SVM kalibrasyonu için her örneğe geçerli bir group_id verilmeli.")
+        classes = set(y)
+        if len(classes) < 2 or any(len(set(groups[y == label])) < SVM_CALIBRATION_SPLITS for label in classes):
+            raise ValueError("SVM kalibrasyonu için her sınıfta en az 3 farklı grup gerekli.")
+        splitter = StratifiedGroupKFold(n_splits=SVM_CALIBRATION_SPLITS, shuffle=True,
+                                      random_state=SVM_CALIBRATION_SEED)
+        folds = list(splitter.split(X, y, groups))
+        if any(set(groups[tr]) & set(groups[va]) or set(y[tr]) != classes or set(y[va]) != classes
+               for tr, va in folds):
+            raise ValueError("SVM için her sınıfı içeren, çakışmasız gruplu kalibrasyon katları üretilemedi.")
+
+        supplied_cv = self.cv
+        if not isinstance(supplied_cv, (int, np.integer)):
+            supplied = list(supplied_cv)
+            if len(supplied) != len(folds) or any(
+                not np.array_equal(a, c) or not np.array_equal(b, d)
+                for (a, b), (c, d) in zip(supplied, folds)
+            ):
+                raise ValueError("SVM kalibrasyon katları fit girdisinin 3 katlı gruplu CV'siyle eşleşmeli.")
+        elif supplied_cv != SVM_CALIBRATION_SPLITS:
+            raise ValueError("SVM kalibrasyonu 3 gruplu kat gerektirir.")
+        self.cv = folds
+        try:
+            super().fit(X, y, sample_weight=sample_weight)
+        finally:
+            self.cv = supplied_cv
+        self.calibration_folds_ = folds
+        return self
+
+
+def group_fit_params(model: Pipeline, groups) -> dict:
+    """Grupları yalnızca gruplu SVM kalibrasyonu yapan Pipeline adımına geçirir."""
+    return {"clf__groups": groups} if isinstance(model.named_steps["clf"], GroupedSVMCalibration) else {}
 
 
 def build_model(
@@ -91,8 +140,8 @@ def build_model(
     n_jobs yalnızca kendi içinde paralel çalışabilen modellere (rf, knn) geçer.
     CV katları zaten paralel koşuyorsa 1 verin, yoksa işlemci aşırı yüklenir.
     calibration: None | "none" | "sigmoid" | "isotonic" (modül açıklamasına bakın).
-    calibration_cv: kalibrasyon katları; gruplu CV için objective.cv_folds(y, groups) listesi
-    verin (Pipeline'a verilen X ile aynı satır sırası).
+    calibration_cv: kalibrasyon katları. SVM'de varsayılan 3 veya aynı gruplu katların
+    yerel indeks listesi kullanılabilir. Fit çağrısı `clf__groups` almalıdır.
     """
     if calibration not in (None, *CALIBRATION_METHODS):
         raise ValueError(f"Bilinmeyen kalibrasyon: {calibration}. Seçenekler: {CALIBRATION_METHODS}")
@@ -102,12 +151,14 @@ def build_model(
     if name == "logreg":
         clf = LogisticRegression(max_iter=5000, random_state=seed, **p)
     elif name == "svm":
-        # SVC(probability=True) yeni scikit-learn'de kaldırılıyor; olasılıklar için
-        # Platt (sigmoid) kalibrasyonu açıkça yapılır (calibration=None). Kalibrasyon yöntemi
-        # verilirse aşağıda ham SVC TEK katmanla sarılır.
+        if p.pop("probability", False):
+            raise ValueError("SVC'nin dahili olasılık kalibrasyonu group_id kullanamaz.")
         clf = SVC(kernel="rbf", random_state=seed, **p)
-        if calibration is None:
-            clf = CalibratedClassifierCV(clf, method="sigmoid", cv=3, ensemble=False)
+        if calibration != "none":
+            estimator = Pipeline([*steps, ("svc", clf)])
+            calibrated = GroupedSVMCalibration(estimator, method=calibration or "sigmoid",
+                                               cv=calibration_cv, ensemble=False)
+            return Pipeline([("clf", calibrated)])
     elif name == "rf":
         clf = RandomForestClassifier(n_jobs=n_jobs, random_state=seed, **p)
     elif name == "knn":

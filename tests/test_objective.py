@@ -2,6 +2,7 @@ import json
 
 import numpy as np
 
+from zeytingoz.models import GroupedSVMCalibration
 from zeytingoz.objective import RESULT_COLUMNS, cv_folds, evaluate, make_row
 
 
@@ -17,6 +18,28 @@ def test_folds_never_split_a_group():
     X, y, groups = _toy_data()
     for tr, te in cv_folds(y, groups):
         assert not set(groups[tr]) & set(groups[te])
+
+
+def test_svm_inner_cv_receives_only_the_outer_training_groups(monkeypatch):
+    X, y, groups = _toy_data()
+    outer = cv_folds(y, groups)
+    seen = []
+    original_fit = GroupedSVMCalibration.fit
+
+    def fit(self, X, y, **params):
+        result = original_fit(self, X, y, **params)
+        seen.append((params["groups"], self.calibration_folds_))
+        return result
+
+    monkeypatch.setattr(GroupedSVMCalibration, "fit", fit)
+    evaluate("svm", {}, X, y, groups, folds=outer)
+    assert len(seen) == len(outer)
+    for (outer_train, outer_val), (local_groups, inner) in zip(outer, seen):
+        np.testing.assert_array_equal(local_groups, groups[outer_train])
+        assert not set(local_groups) & set(groups[outer_val])
+        for train, val in inner:
+            assert np.union1d(train, val).tolist() == list(range(len(local_groups)))
+            assert not set(local_groups[train]) & set(local_groups[val])
 
 
 def test_evaluate_returns_all_columns_and_is_deterministic():

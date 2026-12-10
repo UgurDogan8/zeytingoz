@@ -15,13 +15,15 @@ import threading
 import types
 
 import numpy as np
+import pandas as pd
 import pytest
 import timm
 from PIL import Image
 
 from zeytingoz import config
+from zeytingoz.data import load_embeddings
 from zeytingoz.inference import save_bundle
-from zeytingoz.models import build_model
+from zeytingoz.models import build_model, group_fit_params
 
 EMB_DIM = 1280
 
@@ -64,7 +66,8 @@ def make_bundle(tmp_path_factory, backbone_state, toy_embeddings):
         params = dict(params if params is not None else TINY_PARAMS[model_name])
         key = (model_name, json.dumps(params, sort_keys=True))
         if key not in cache:
-            pipeline = build_model(model_name, dict(params), n_jobs=1).fit(X, y)
+            pipeline = build_model(model_name, dict(params), n_jobs=1)
+            pipeline.fit(X, y, **group_fit_params(pipeline, np.arange(len(y)) // 2))
             path = tmp_path_factory.mktemp("bundles") / f"test_{model_name}.joblib"
             cache[key] = save_bundle(
                 path, pipeline, model_name, params, purpose="test", trained_on="synthetic",
@@ -160,10 +163,26 @@ def dev_split_file(tmp_path_factory):
     return out
 
 
+@pytest.fixture(scope="session")
+def evaluation_split_file(tmp_path_factory):
+    """Script testlerinin geliştirme bölmesi, A9 holdout gruplarını tamamen dışarıda tutar."""
+    X, y, index = load_embeddings()
+    official = pd.read_csv(config.DEFAULT_SPLITS_PATH)
+    reserved_md5 = official.loc[official["split"] == "test", "md5"]
+    mask = index["md5"].isin(reserved_md5)
+    assert mask.sum() == len(reserved_md5)
+    assert not set(index.loc[mask, "group_id"]) & set(index.loc[~mask, "group_id"])
+    split = load_script("make_splits").make_split(X[~mask], y[~mask], index.loc[~mask])
+    reserved = index.loc[mask, ["md5"]].assign(split="reserved")
+    path = tmp_path_factory.mktemp("evaluation_split") / "splits.csv"
+    pd.concat([split, reserved]).to_csv(path, index=False)
+    return path
+
+
 @pytest.fixture
-def dev_split(dev_split_file, tmp_path, monkeypatch):
+def dev_split(evaluation_split_file, tmp_path, monkeypatch):
     """Testi geçici bölmeyle ve geçici results/ klasörüyle çalıştırır (gerçek dosyalara dokunmaz)."""
-    monkeypatch.setattr(config, "SPLITS_PATH", dev_split_file)
+    monkeypatch.setattr(config, "SPLITS_PATH", evaluation_split_file)
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
-    return dev_split_file
+    return evaluation_split_file

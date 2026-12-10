@@ -43,7 +43,7 @@ from zeytingoz.calibration import (  # noqa: E402
     select_threshold,
 )
 from zeytingoz.data import load_split  # noqa: E402
-from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.objective import cv_folds  # noqa: E402
 from zeytingoz.plotting import SERIES_COLORS, TEXT_2, legend, save, style_axes  # noqa: E402
 from zeytingoz.utils import get_logger, set_seed  # noqa: E402
@@ -131,15 +131,16 @@ def main(argv: list[str] | None = None) -> dict:
     out_dir = config.output_dir("calibration")
     X_tr, y_tr, idx_tr = load_split("train")
     X_va, y_va, _ = load_split("val")  # TEST bölmesi bu script'te hiç yüklenmez
-    folds = cv_folds(y_tr, idx_tr["group_id"].to_numpy())
+    groups = idx_tr["group_id"].to_numpy()
+    cv_kwargs = {} if args.model == "svm" else {"calibration_cv": cv_folds(y_tr, groups)}
     label = MODEL_LABELS.get(args.model, args.model)
     note = " [GEÇİCİ bölme]" if dev else ""
     log.info(f"{label} {params} | train {len(y_tr)}, val {len(y_va)}{note}")
 
     results: dict[str, dict] = {}
     for method in args.methods:
-        model = build_model(args.model, dict(params), calibration=method, calibration_cv=folds)
-        model.fit(X_tr, y_tr)
+        model = build_model(args.model, dict(params), calibration=method, **cv_kwargs)
+        model.fit(X_tr, y_tr, **group_fit_params(model, groups))
         proba = model.predict_proba(X_va)
         source = getattr(model.named_steps["clf"], "proba_source", "predict_proba")
         results[method] = {

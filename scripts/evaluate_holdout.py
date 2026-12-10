@@ -44,7 +44,7 @@ from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_split  # noqa: E402
 from zeytingoz.inference import save_bundle  # noqa: E402
 from zeytingoz.metrics import compute_metrics, per_class_report  # noqa: E402
-from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.objective import cv_folds  # noqa: E402
 from zeytingoz.plotting import SEQUENTIAL_CMAP, TEXT, TEXT_2, legend, save, style_axes  # noqa: E402
 from zeytingoz.analysis import load_search_results  # noqa: E402
@@ -229,6 +229,9 @@ def main(argv: list[str] | None = None) -> dict | None:
     fit_md5 = set(idx_tr["md5"]) | set(idx_va["md5"])
     if fit_md5 & set(idx_te["md5"]):
         sys.exit("Test görüntüleri train/val ile kesişiyor; bölme dosyasını kontrol edin.")
+    groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
+    if set(groups_fit) & set(idx_te["group_id"]):
+        sys.exit("Test grupları train/val ile kesişiyor; bölme dosyasını kontrol edin.")
     X_fit = np.concatenate([X_tr, X_va])
     y_fit = np.concatenate([y_tr, y_va])
 
@@ -264,10 +267,9 @@ def main(argv: list[str] | None = None) -> dict | None:
     if finetune_meta is not None:
         proba = predict_finetuned(args.finetuned, idx_te, args.device)  # TEST SETİNİN TEK KULLANIMI
     else:
-        groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
-        pipeline = build_model(model_name, dict(params), calibration=args.calibration,
-                               calibration_cv=cv_folds(y_fit, groups_fit))  # kalibrasyon katları gruplu
-        pipeline.fit(X_fit, y_fit)
+        cv_kwargs = {} if model_name == "svm" else {"calibration_cv": cv_folds(y_fit, groups_fit)}
+        pipeline = build_model(model_name, dict(params), calibration=args.calibration, **cv_kwargs)
+        pipeline.fit(X_fit, y_fit, **group_fit_params(pipeline, groups_fit))
         proba = pipeline.predict_proba(X_te)  # TEST SETİNİN TEK KULLANIMI
     fit_seconds = time.perf_counter() - start
     y_pred = proba.argmax(axis=1)  # sınıf sırası = label_id (0, 1, 2)

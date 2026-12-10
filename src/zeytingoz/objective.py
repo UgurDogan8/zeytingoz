@@ -18,7 +18,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 from . import config
 from .metrics import METRIC_NAMES, compute_metrics
-from .models import build_model
+from .models import build_model, group_fit_params
 
 N_SPLITS = 5
 
@@ -29,10 +29,10 @@ def cv_folds(y, groups, cv_seed: int = config.SEED, n_splits: int = N_SPLITS):
     return list(sgkf.split(np.zeros(len(y)), y, groups))
 
 
-def _fit_one_fold(model_name, params, X, y, train_idx, test_idx, model_seed, model_n_jobs):
+def _fit_one_fold(model_name, params, X, y, groups, train_idx, test_idx, model_seed, model_n_jobs):
     model = build_model(model_name, params, seed=model_seed, n_jobs=model_n_jobs)
     start = time.perf_counter()
-    model.fit(X[train_idx], y[train_idx])
+    model.fit(X[train_idx], y[train_idx], **group_fit_params(model, groups[train_idx]))
     fit_s = time.perf_counter() - start
     proba = model.predict_proba(X[test_idx])
     pred = model.classes_[proba.argmax(axis=1)]
@@ -57,11 +57,16 @@ def evaluate(
     süresi (`fit_seconds`) ve duvar saati süresi (`wall_seconds`).
     n_jobs > 1 ise katlar paralel koşar.
     """
+    groups = np.asarray(groups)
+    if groups.shape != (len(y),):
+        raise ValueError("Dış CV için her örneğe bir group_id verilmeli.")
     folds = folds if folds is not None else cv_folds(y, groups, cv_seed)
+    if any(set(groups[tr]) & set(groups[te]) for tr, te in folds):
+        raise ValueError("Dış CV eğitim ve doğrulama grupları kesişiyor.")
     model_n_jobs = 1 if n_jobs != 1 else -1
     start = time.perf_counter()
     results = Parallel(n_jobs=n_jobs)(
-        delayed(_fit_one_fold)(model_name, params, X, y, tr, te, model_seed, model_n_jobs) for tr, te in folds
+        delayed(_fit_one_fold)(model_name, params, X, y, groups, tr, te, model_seed, model_n_jobs) for tr, te in folds
     )
     wall = time.perf_counter() - start
 

@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from conftest import load_script
@@ -22,24 +23,54 @@ def _toy(n=150, d=20, seed=0):
 
 
 # --- build_model(calibration=...) ---------------------------------------------------
-def test_svm_default_is_unchanged_platt_cv3():
-    clf = build_model("svm", {"C": 1.0}).named_steps["clf"]
-    assert isinstance(clf, CalibratedClassifierCV) and isinstance(clf.estimator, SVC)
+def test_svm_default_uses_grouped_platt_and_scales_inside_each_calibration_fit(monkeypatch):
+    X, y, groups = _toy()
+    fitted_rows = []
+    fit = StandardScaler.fit
+
+    def spy(self, X, *args, **kwargs):
+        fitted_rows.append(X.copy())
+        return fit(self, X, *args, **kwargs)
+
+    monkeypatch.setattr(StandardScaler, "fit", spy)
+    model = build_model("svm", {"C": 1.0}).fit(X, y, clf__groups=groups)
+    clf = model.named_steps["clf"]
+    assert isinstance(clf, CalibratedClassifierCV)
     assert (clf.method, clf.cv, clf.ensemble) == ("sigmoid", 3, False)  # aramalardaki davranış
+    assert len(model.steps) == 1
+    assert type(clf.estimator.named_steps["scaler"]) is StandardScaler
+    assert type(clf.estimator.named_steps["svc"]) is SVC
+    assert len(fitted_rows) == 4
+    for fitted, (train, val) in zip(fitted_rows, cv_folds(y, groups, n_splits=3)):
+        np.testing.assert_array_equal(fitted, X[train])
+        assert not set(groups[train]) & set(groups[val])
+    np.testing.assert_array_equal(fitted_rows[-1], X)
+    assert np.array_equal(model.predict(X), model.classes_[model.predict_proba(X).argmax(axis=1)])
 
 
 @pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
 def test_svm_calibration_is_a_single_layer(method):
     X, y, groups = _toy()
-    folds = cv_folds(y, groups)
-    model = build_model("svm", {"C": 1.0}, calibration=method, calibration_cv=folds).fit(X, y)
+    folds = cv_folds(y, groups, n_splits=3)
+    model = build_model("svm", {"C": 1.0}, calibration=method, calibration_cv=folds)
+    model.fit(X, y, clf__groups=groups)
     clf = model.named_steps["clf"]
     assert isinstance(clf, CalibratedClassifierCV) and clf.method == method
-    assert type(clf.estimator) is SVC  # iç tahminci ham SVC, ikinci bir CalibratedClassifierCV değil
+    assert type(clf.estimator.named_steps["svc"]) is SVC
     for fitted in clf.calibrated_classifiers_:
-        assert type(fitted.estimator) is SVC
+        assert type(fitted.estimator.named_steps["svc"]) is SVC
     assert clf.cv is folds  # gruplu katlar aynen kullanıldı
     np.testing.assert_allclose(model.predict_proba(X).sum(axis=1), 1.0)
+
+
+def test_svm_rejects_missing_groups_insufficient_groups_and_foreign_folds():
+    X, y, groups = _toy()
+    with pytest.raises(ValueError, match="group_id"):
+        build_model("svm").fit(X, y)
+    with pytest.raises(ValueError, match="3 farklı grup"):
+        build_model("svm").fit(X, y, clf__groups=y)
+    with pytest.raises(ValueError, match="fit girdisinin"):
+        build_model("svm", calibration_cv=cv_folds(y, groups, n_splits=3, cv_seed=1)).fit(X, y, clf__groups=groups)
 
 
 def test_svm_none_uses_softmax_of_decision_function():

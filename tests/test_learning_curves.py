@@ -39,3 +39,14 @@ def test_validation_param_exists_in_every_pipeline(curves, model):
     assert step in build_model(model, {}).get_params()
     values, _ = curves.param_range(model, param, 5)
     assert len(values) >= 3 and np.all(np.diff(values) > 0)
+
+
+def test_svm_curves_pass_groups_to_every_fit_subset(curves, tmp_path, monkeypatch):
+    rng = np.random.default_rng(42)
+    y = np.repeat([0, 1, 2], 100)
+    X = rng.normal(size=(len(y), 12)) + y[:, None]
+    index = pd.DataFrame({"group_id": np.arange(len(y)) // 2})
+    monkeypatch.setattr(curves, "load_split", lambda split: (X, y, index))
+    monkeypatch.setattr(config, "RESULTS_DIR", tmp_path)
+    out = curves.main(["--model", "svm", "--param", "gamma", "--sizes", "2", "--n-values", "2"])
+    assert all(path.is_file() for path in out.values())

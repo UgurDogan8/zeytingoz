@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_embeddings  # noqa: E402
 from zeytingoz.inference import Predictor, save_bundle  # noqa: E402
-from zeytingoz.models import MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.utils import get_logger, set_seed, timer  # noqa: E402
 
 log = get_logger()
@@ -43,12 +43,12 @@ def main() -> None:
         sys.exit(f"Dosya adında 'dev' geçmeli (bu model test verisini de gördü): {out.name}")
 
     set_seed(config.SEED)
-    X, y, _ = load_embeddings()
+    X, y, index = load_embeddings()
     log.info(f"GEÇİCİ model: {args.model} {params} | {len(y)} görüntünün HEPSİ (test dahil) -> raporda kullanmayın")
 
     pipeline = build_model(args.model, dict(params))
     with timer("Eğitim", log):
-        pipeline.fit(X, y)
+        pipeline.fit(X, y, **group_fit_params(pipeline, index["group_id"].to_numpy()))
 
     save_bundle(out, pipeline, args.model, params, purpose="dev", trained_on="all_unique_images_incl_test",
                 n_samples=len(y))

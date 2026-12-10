@@ -19,7 +19,9 @@ def holdout():
 def test_dry_run_touches_nothing(holdout, dev_split, capsys):
     assert holdout.main(ARGS + ["--dry-run"]) is None
     out = capsys.readouterr().out
-    assert "Kuru çalıştırma" in out and "test: 497 görüntü" in out and "Eğitim (train+val): 2809" in out
+    split = pd.read_csv(dev_split)["split"].value_counts()
+    assert "Kuru çalıştırma" in out and f"test: {split['test']} görüntü" in out
+    assert f"Eğitim (train+val): {split['train'] + split['val']}" in out
     assert not config.output_dir().exists()  # ne klasör ne log
 
 
@@ -42,6 +44,8 @@ def test_run_writes_outputs_and_log(holdout, dev_split):
     _, _, idx_va = load_split("val")
     assert set(preds["md5"]) == set(idx_te["md5"])  # tahminler yalnızca test görüntüleri
     assert not set(preds["md5"]) & (set(idx_tr["md5"]) | set(idx_va["md5"]))
+    official = pd.read_csv(config.DEFAULT_SPLITS_PATH)
+    assert not set(preds["md5"]) & set(official.loc[official["split"] == "test", "md5"])
 
     log = pd.read_csv(config.output_dir("holdout_log.csv"))
     assert len(log) == 1 and log.loc[0, "model"] == "logreg" and len(str(log.loc[0, "git_commit"])) >= 7

@@ -16,6 +16,7 @@ Kullanım:
 from __future__ import annotations
 
 import argparse
+from inspect import signature
 import json
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ from sklearn.model_selection import learning_curve, validation_curve
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_split  # noqa: E402
-from zeytingoz.models import MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import MODEL_LABELS, MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.objective import cv_folds  # noqa: E402
 from zeytingoz.plotting import SERIES_COLORS, legend, save, style_axes  # noqa: E402
 from zeytingoz.search_spaces import SPACE, Float, Int  # noqa: E402
@@ -40,7 +41,7 @@ log = get_logger()
 # Her model için doğrulama eğrisinde değiştirilecek hiperparametre ve Pipeline içindeki adı.
 VALIDATION_PARAM = {
     "logreg": ("C", "clf__C"),
-    "svm": ("C", "clf__estimator__C"),  # SVC, CalibratedClassifierCV içinde
+    "svm": ("C", "clf__estimator__svc__C"),
     "rf": ("max_features", "clf__max_features"),
     "knn": ("n_neighbors", "clf__n_neighbors"),
     "hgb": ("learning_rate", "clf__learning_rate"),
@@ -71,6 +72,15 @@ def _curve_frame(x_name, x, train, val) -> pd.DataFrame:
                          "val_f1_mean": val.mean(1), "val_f1_std": val.std(1)})
 
 
+def _curve_fit_kwargs(curve, model, groups) -> dict:
+    fit_params = group_fit_params(model, groups)
+    if not fit_params:
+        return {}
+    # scikit-learn 1.4'te fit_params, sonraki sürümlerde params kullanılır.
+    key = "params" if "params" in signature(curve).parameters else "fit_params"
+    return {key: fit_params, "error_score": "raise"}
+
+
 def main(argv: list[str] | None = None) -> dict[str, Path]:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, choices=MODEL_NAMES)
@@ -93,10 +103,11 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
 
     # --- Öğrenme eğrisi -------------------------------------------------------------
     # shuffle=True: index sırası sınıflara göre kümelendiği için ilk n örnek tek sınıf olabilirdi.
+    model = build_model(args.model, dict(params), n_jobs=1)
     sizes, tr, va = learning_curve(
-        build_model(args.model, dict(params), n_jobs=1), X, y, groups=groups, cv=folds,
+        model, X, y, groups=groups, cv=folds,
         train_sizes=np.linspace(0.1, 1.0, args.sizes), scoring="f1_macro", n_jobs=args.n_jobs,
-        shuffle=True, random_state=config.SEED,
+        shuffle=True, random_state=config.SEED, **_curve_fit_kwargs(learning_curve, model, groups),
     )
     fig, ax = plt.subplots(figsize=(7, 4.5))
     _band(ax, sizes, tr, SERIES_COLORS[0], "Eğitim")
@@ -108,13 +119,15 @@ def main(argv: list[str] | None = None) -> dict[str, Path]:
 
     # --- Doğrulama eğrisi -----------------------------------------------------------
     param = args.param or VALIDATION_PARAM[args.model][0]
-    default_param, default_step = VALIDATION_PARAM[args.model]
-    step_name = default_step if param == default_param else f"clf__{param}"
+    _, default_step = VALIDATION_PARAM[args.model]
+    step_name = default_step.rsplit("__", 1)[0] + f"__{param}"
     values, log_scale = param_range(args.model, param, args.n_values)
     fixed = {k: v for k, v in params.items() if k != param}
+    model = build_model(args.model, fixed, n_jobs=1)
     tr, va = validation_curve(
-        build_model(args.model, fixed, n_jobs=1), X, y, param_name=step_name, param_range=values,
+        model, X, y, param_name=step_name, param_range=values,
         groups=groups, cv=folds, scoring="f1_macro", n_jobs=args.n_jobs,
+        **_curve_fit_kwargs(validation_curve, model, groups),
     )
     fig, ax = plt.subplots(figsize=(7, 4.5))
     _band(ax, values, tr, SERIES_COLORS[0], "Eğitim")

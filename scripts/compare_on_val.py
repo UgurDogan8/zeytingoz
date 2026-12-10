@@ -28,19 +28,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
 from zeytingoz.data import load_split  # noqa: E402
 from zeytingoz.metrics import METRIC_NAMES, compute_metrics  # noqa: E402
-from zeytingoz.models import MODEL_LABELS, MODEL_NAMES, build_model  # noqa: E402
+from zeytingoz.models import MODEL_LABELS, MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.utils import get_logger  # noqa: E402
 
 log = get_logger()
 
 
 def frozen_rows(specs: list[tuple[str, dict]], seeds: list[int]) -> list[dict]:
-    X_tr, y_tr, _ = load_split("train")
+    X_tr, y_tr, index = load_split("train")
     X_va, y_va, _ = load_split("val")  # TEST bölmesi bu script'te hiç yüklenmez
     rows = []
     for model, params in specs:
         for seed in seeds:
-            pipe = build_model(model, dict(params), seed=seed).fit(X_tr, y_tr)
+            pipe = build_model(model, dict(params), seed=seed)
+            pipe.fit(X_tr, y_tr, **group_fit_params(pipe, index["group_id"].to_numpy()))
             proba = pipe.predict_proba(X_va)
             rows.append({"approach": "Dondurulmuş", "name": f"{MODEL_LABELS.get(model, model)} {json.dumps(params)}",
                          "seed": seed, "n_val": len(y_va), **compute_metrics(y_va, proba.argmax(1), proba)})
