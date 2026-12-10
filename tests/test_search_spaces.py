@@ -1,9 +1,31 @@
 import numpy as np
 import optuna
 import pytest
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 from zeytingoz.models import MODEL_NAMES, build_model
 from zeytingoz.search_spaces import GRID, SPACE, Cat, Float, Int, budget, grid_points, sample_random, suggest_optuna
+
+
+@pytest.mark.parametrize("model", ["hgb", "mlp"])
+def test_hgb_mlp_keep_fixed_iterations_and_fold_local_preprocessing(model):
+    study = optuna.create_study(sampler=optuna.samplers.RandomSampler(seed=42))
+    rng = np.random.default_rng(42)
+    y = np.repeat([0, 1, 2], 100)
+    X = rng.normal(size=(len(y), 12)) + y[:, None]
+    points = [grid_points(model)[0], sample_random(model, rng), suggest_optuna(model, study.ask())]
+    for params in points:
+        pipeline = build_model(model, params)
+        clf = pipeline.named_steps["clf"]
+        assert clf.early_stopping is False and clf.max_iter == 500
+        assert type(pipeline.named_steps["scaler"]) is StandardScaler
+        if model == "hgb":
+            assert type(pipeline.named_steps["pca"]) is PCA
+            pipeline.set_params(pca__n_components=4)
+        pipeline.fit(X, y)
+        assert pipeline.predict(X[:2]).shape == (2,)
+        np.testing.assert_allclose(pipeline.predict_proba(X[:2]).sum(axis=1), 1)
 
 
 def _inside(dist, v) -> bool:

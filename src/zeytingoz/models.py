@@ -37,6 +37,8 @@ MODEL_NAMES = ["logreg", "svm", "rf", "knn", "hgb", "mlp"]
 CALIBRATION_METHODS = ["none", "sigmoid", "isotonic"]
 SVM_CALIBRATION_SPLITS = 3
 SVM_CALIBRATION_SEED = 42
+HGB_MAX_ITER = 500
+MLP_MAX_ITER = 500
 
 MODEL_LABELS = {
     "logreg": "Lojistik Regresyon",
@@ -168,13 +170,14 @@ def build_model(
         # ve skor düşmüyor. Bileşen sayısı da bir hiperparametre.
         steps.append(("pca", PCA(n_components=int(p.pop("pca_components", 128)), random_state=seed)))
         clf = HistGradientBoostingClassifier(
-            max_iter=500, early_stopping=True, validation_fraction=0.1, n_iter_no_change=20, random_state=seed, **p
+            max_iter=HGB_MAX_ITER, early_stopping=False, random_state=seed, **p
         )
     elif name == "mlp":
         if "hidden_layer_sizes" in p:
             p["hidden_layer_sizes"] = decode_hidden_layers(p["hidden_layer_sizes"])
+        # Adam eğitim kaybı iyileşmezse durabilir. Ayrı bir validasyon alt kümesi kullanılmaz.
         clf = MLPClassifier(
-            max_iter=500, early_stopping=True, validation_fraction=0.1, n_iter_no_change=15, random_state=seed, **p
+            max_iter=MLP_MAX_ITER, early_stopping=False, n_iter_no_change=15, random_state=seed, **p
         )
     elif name == "dummy":
         clf = DummyClassifier(random_state=seed, **p)
