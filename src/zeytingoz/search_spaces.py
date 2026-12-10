@@ -4,8 +4,8 @@ Her model için:
 - SPACE[model]: parametre -> dağılım. Random Search buradan örnekler, Optuna
   (Bayes) aynı aralıkları `suggest_*` ile kullanır. Böylece iki yöntem birebir
   aynı uzayda arar.
-- GRID[model]: Grid Search'ün sabit noktaları. Her nokta SPACE içindedir
-  (testlerle doğrulanır). Grid'de olmayan parametreler modelin varsayılanında kalır.
+- GRID[model]: ortak uzayın ayrık seviyeleri. Az boyutlu modellerde Kartezyen
+  çarpım, RF/HGB/MLP'de dengeli bir kısmi faktöriyel tarama kullanılır.
 
 EŞİT BÜTÇE KURALI: Bir model için Grid kaç nokta deniyorsa (budget(model)),
 Random ve Bayes de o model için her seed'de tam o kadar deneme yapar.
@@ -75,44 +75,57 @@ SPACE: dict[str, dict[str, Any]] = {
 
 GRID: dict[str, dict[str, list]] = {
     "logreg": {
-        "C": [1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0],
+        "C": [1e-5, 2.5e-4, 0.0063, 0.16, 4.0, 100.0],
         "class_weight": [None, "balanced"],
     },  # 12
     "svm": {
-        "C": [0.3, 1.0, 3.0, 10.0, 30.0],
-        "gamma": [1e-4, 3e-4, 1e-3, 3e-3],
+        "C": [0.1, 0.56, 3.16, 17.8, 100.0],
+        "gamma": [3e-5, 0.000208, 0.00144, 0.01],
     },  # 20
     "rf": {
-        "n_estimators": [300],
-        "max_features": [0.02, 0.05, 0.1],
-        "max_depth": [None, 20],
-        "min_samples_leaf": [1, 3],
+        "n_estimators": [100, 350, 600],
+        "max_features": [0.01, 0.045, 0.2],
+        "max_depth": [None, 10, 20, 40],
+        "min_samples_leaf": [1, 5, 10],
     },  # 12
     "knn": {
-        "n_neighbors": [3, 5, 7, 11, 15, 21],
+        "n_neighbors": [1, 2, 5, 10, 23, 50],
         "weights": ["uniform", "distance"],
         "metric": ["euclidean", "cosine"],
     },  # 24
     "hgb": {
-        "learning_rate": [0.05, 0.1, 0.2],
-        "max_leaf_nodes": [15, 31],
-        "l2_regularization": [0.0, 1.0],
-        "pca_components": [64, 128],
+        "learning_rate": [0.01, 0.031, 0.097, 0.3],
+        "max_leaf_nodes": [8, 16, 32, 64],
+        "l2_regularization": [0.0, 2.5, 5.0],
+        "min_samples_leaf": [5, 11, 23, 50],
+        "pca_components": [32, 64, 128, 256],
     },  # 24
     "mlp": {
-        "hidden_layer_sizes": ["256", "512", "256-128"],
-        "alpha": [1e-4, 1e-3, 1e-2],
-        "learning_rate_init": [1e-3, 3e-3],
-        "batch_size": [64],
+        "hidden_layer_sizes": ["128", "256", "512", "256-128", "512-256"],
+        "alpha": [1e-6, 4.6e-5, 0.00215, 0.1],
+        "learning_rate_init": [1e-4, 0.00046, 0.00215, 0.01],
+        "batch_size": [32, 64, 128],
     },  # 18
 }
+FRACTIONAL_GRID_COUNTS = {"rf": 12, "hgb": 24, "mlp": 18}
+GRID_DESIGN_SEED = 42
 
 
 def grid_points(model: str) -> list[dict]:
     """Grid'in tüm noktaları, sabit (deterministik) sırada."""
     grid = GRID[model]
-    keys = list(grid)
-    return [dict(zip(keys, values)) for values in product(*(grid[k] for k in keys))]
+    if model not in FRACTIONAL_GRID_COUNTS:
+        return [dict(zip(grid, values)) for values in product(*grid.values())]
+
+    # Her seviyeyi eşit (veya en fazla bir farkla) kullan, sütunları bağımsız eşleştir.
+    # İndekslerle çalış: kalıp kategorilerin Python tiplerini korur (None, int, str).
+    rng = np.random.default_rng(GRID_DESIGN_SEED)
+    size = FRACTIONAL_GRID_COUNTS[model]
+    columns = [rng.permutation(np.resize(np.arange(len(levels)), size)) for levels in grid.values()]
+    combinations = list(zip(*columns))
+    if len(set(combinations)) != size:
+        raise ValueError(f"{model}: kısmi Grid tasarımında tekrar eden nokta var.")
+    return [{name: levels[i] for (name, levels), i in zip(grid.items(), point)} for point in combinations]
 
 
 def budget(model: str) -> int:
@@ -120,9 +133,19 @@ def budget(model: str) -> int:
     return len(grid_points(model))
 
 
-def _to_python(value):
-    """NumPy skalerlerini JSON'a yazılabilir sade Python tiplerine çevirir."""
-    return value.item() if isinstance(value, np.generic) else value
+def params_in_space(model: str, params: dict) -> bool:
+    """Parametre isimlerini, tiplerini ve ortak arama desteğini denetler."""
+    if not isinstance(params, dict) or params.keys() != SPACE[model].keys():
+        return False
+    for name, dist in SPACE[model].items():
+        value = params[name]
+        if isinstance(dist, Cat):
+            if not any(type(value) is type(choice) and value == choice for choice in dist.choices):
+                return False
+        elif not ((type(value) is int or isinstance(dist, Float) and type(value) is float)
+                  and dist.low <= value <= dist.high):
+            return False
+    return True
 
 
 def sample_random(model: str, rng: np.random.Generator) -> dict:
@@ -132,11 +155,13 @@ def sample_random(model: str, rng: np.random.Generator) -> dict:
         if isinstance(dist, Float):
             if dist.log:
                 v = float(np.exp(rng.uniform(np.log(dist.low), np.log(dist.high))))
+                v = min(max(v, dist.low), np.nextafter(dist.high, dist.low).item())
             else:
                 v = float(rng.uniform(dist.low, dist.high))
         elif isinstance(dist, Int):
             if dist.log:
-                v = int(np.floor(np.exp(rng.uniform(np.log(dist.low), np.log(dist.high + 1)))))
+                # Optuna RandomSampler: tamsayı merkezlerinin etrafındaki yarım adım sınırları.
+                v = round(float(np.exp(rng.uniform(np.log(dist.low - 0.5), np.log(dist.high + 0.5)))))
                 v = min(max(v, dist.low), dist.high)
             else:
                 v = int(rng.integers(dist.low, dist.high + 1))
@@ -144,7 +169,7 @@ def sample_random(model: str, rng: np.random.Generator) -> dict:
             v = dist.choices[int(rng.integers(len(dist.choices)))]
         else:
             raise TypeError(dist)
-        params[name] = _to_python(v)
+        params[name] = v
     return params
 
 
