@@ -120,14 +120,16 @@ Aramalar yalnızca **train** bölmesinde, 5 katlı gruplu CV ile yapılır (`spl
 Üç yöntem de aynı amaç fonksiyonunu, aynı CV katlarını ve aynı bütçeyi kullanır.
 
 ```bash
-python scripts/run_search.py --method grid   --n-jobs 5   # 110 deneme, tek seed
-python scripts/run_search.py --method random --n-jobs 5   # 5 seed x 110
-python scripts/run_search.py --method bayes  --n-jobs 5   # Optuna TPE, 5 seed x 110
-python scripts/run_search.py --method grid --models logreg --max-trials 2   # hızlı deneme
+python scripts/run_search.py --method grid   --n-jobs 2   # 110 deneme, tek seed
+python scripts/run_search.py --method random --n-jobs 2   # 5 seed x 110
+python scripts/run_search.py --method bayes  --n-jobs 2   # Optuna TPE, 5 seed x 110
+python scripts/run_search.py --method grid --models logreg --max-trials 2 --out-dir .cache/hpo_smoke
 ```
 
-Yarıda kesilen arama aynı komutla kaldığı yerden devam eder. Sonuçlar
-`results/<yöntem>_results.csv` dosyasına, her deneme bir satır olarak yazılır.
+Sonuçlar `results/<yöntem>_results.csv` dosyasına deneme başına bir satır olarak yazılır.
+Aynı protokolle devam edilebilir. Bayes kayıtları korunur ve yeni öneriler kesintisiz koşudan
+farklı olabilir. Arama tasarımı, manifest, uyumluluk ve devam kuralları
+[HPO protokolünde](docs/hpo_protocol.md) açıklanır.
 
 | Model | Grid noktası = her yöntemin bütçesi | Aranan hiperparametreler |
 |---|---|---|
@@ -165,8 +167,8 @@ python scripts/analyze_optuna.py        # results/optuna.db -> results/figures/o
 
 ### Arama sonrası adımlar (tek komut)
 
-Üç arama bitince `post_search.py` önce sonuçları kontrol eder: üç CSV ve `optuna.db` var mı,
-her yöntem / model / seed bütçe kadar deneme içeriyor mu. Eksik varsa hangi
+Üç arama bitince `post_search.py`, protokol manifestini, üç CSV'yi ve `optuna.db` kayıtlarını
+doğrular. Her yöntem, model ve seed için beklenen tamamlanmış denemeleri kontrol eder. Eksik varsa hangi
 yöntem/model/seed'in eksik olduğunu yazıp durur. Kontrol geçerse sırayla
 `analyze_optuna.py`, `learning_curves.py` ve `calibrate_threshold.py` çalışır. Bir adım hata
 verirse durur ve sonunda her adımın süresini ve yazdığı dosyaları özetler. Model ve
@@ -253,8 +255,8 @@ python scripts/calibrate_threshold.py --model svm --params '{"C": 10, "gamma": 0
 ```
 - Kalibrasyon yöntemleri `build_model(calibration=...)` ile tek yerden kurulur:
   `none` (kalibrasyon yok; svm'de olasılıklar softmax(decision_function), kalibre edilmemiş),
-  `sigmoid` ve `isotonic` (ham sınıflandırıcıyı, svm'de iç SVC'yi, saran **tek** katman; katlar
-  gruplu CV). Verilmezse aramalardaki varsayılan kullanılır (svm: Platt, cv=3).
+  `sigmoid` ve `isotonic` (tek kalibrasyon katmanı, gruplu CV). SVM'de kalibratör
+  `StandardScaler` ile `SVC`'yi birlikte sarar ve 3 gruplu kat kullanır. SVM'nin varsayılanı sigmoid'dir.
 - Val'de ECE, log-loss, Brier ve güvenilirlik diyagramı; en düşük ECE'li yöntem seçilir
   (fark 0,005'ten küçükse daha basit olan).
 - Kapsama–doğruluk eğrisinden eşik **önceden belirlenmiş kuralla** seçilir. Varsayılan:

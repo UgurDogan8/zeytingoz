@@ -54,13 +54,12 @@ def test_corrupt_inputs_raise_pil_errors():
 def test_shared_preprocessing_reproduces_stored_embeddings():
     """Ortak ön işleme + omurga, repodaki embedding'leri yeniden üretmeli.
 
-    Her sınıftan 8 rastgele görüntü (seed 42). Tüm 3.306 görüntü için aynı kontrol
-    elle de yapıldı; bu test hızlı bir nöbetçidir.
+    Resmî train bölmesinde her sınıftan 8 rastgele görüntü (seed 42).
     """
-    from zeytingoz.data import load_embeddings
+    from zeytingoz.data import load_split
     from zeytingoz.features import create_backbone, embed_batch
 
-    X, _, index = load_embeddings()
+    X, _, index = load_split("train")
     sample = index.groupby("label", group_keys=False).sample(8, random_state=config.SEED)
     try:
         model = create_backbone()
