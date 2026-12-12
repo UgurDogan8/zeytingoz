@@ -1,4 +1,4 @@
-# ZeytinGöz HPO protokolü · G06
+# ZeytinGöz HPO protokolü · G06F
 
 ## Veri ve çapraz doğrulama
 
@@ -55,7 +55,7 @@ Grid, lojistik, SVM ve k-NN'de seviyelerin Kartezyen çarpımını kullanır. RF
 
 Random ve TPE başlangıcı, kategorileri eşit olasılıkla, doğrusal tamsayıları düzgün ve log-tamsayıları `exp(U(log(low−0.5), log(high+0.5)))` sonucunu en yakın tamsayıya yuvarlayarak seçer. Önceki Random, `floor(exp(U(log(low), log(high+1))))` kullandığından özellikle düşük `n_neighbors` değerlerini daha az ağırlıklandırıyordu. Aynı prior, farklı RNG'lerle aynı seed altında aynı örnek dizisini vermez. TPE, model bütçesinin üçte biri kadar başlangıç denemesi kullanır (en az 3, en fazla 10) ve sonra adapte olur. `--max-trials` başlangıç sayısını değiştirmez.
 
-Arama dışında kalan parametreler aynı model fabrikasından gelir. Başlıca sabitler lojistikte `solver=lbfgs`, `max_iter=5000`, SVM'de RBF ve gruplu sigmoid, RF'de Gini ve bootstrap, k-NN'de `algorithm=auto` ve `leaf_size=30`, HGB ve MLP'de `max_iter=500`, MLP'de Adam ve ReLU'dur. Manifest, sürüme bağlı varsayılanları da kaydeder. HGB `pca_components` ve k-NN `n_neighbors` üst sınırları resmî dış eğitim katlarının örnek sayısıyla uyumludur.
+Arama dışında kalan parametreler aynı model fabrikasından gelir. Başlıca sabitler lojistikte `solver=lbfgs`, `max_iter=5000`, SVM'de RBF ve gruplu sigmoid, RF'de Gini ve bootstrap, k-NN'de `algorithm=auto` ve `leaf_size=30`, HGB ve MLP'de `max_iter=500`, MLP'de Adam ve ReLU'dur. Manifest, model fabrikasının açık bilimsel varsayılanlarını kaydeder. HGB `pca_components` ve k-NN `n_neighbors` üst sınırları resmî dış eğitim katlarının örnek sayısıyla uyumludur.
 
 | Model | Eski → G06 Grid | G06 Random | G06 Bayes | Dış CV fit | SVM ek iç fit |
 |---|---:|---:|---:|---:|---:|
@@ -69,45 +69,83 @@ Arama dışında kalan parametreler aynı model fabrikasından gelir. Başlıca 
 
 Grid tek deterministik taramadır. Random ve Bayes'in her biri, her modelin Grid bütçesini 42–46 seed'lerinin her birinde uygular. Grid / Random / Bayes dış fit sayıları 550 / 2.750 / 2.750, ek SVM iç fit sayıları 300 / 1.500 / 1.500'dür. Önceki SVM de üç ek iç fit yapıyordu. G06, iç katları ve scaler fit'ini grup uyumlu hale getirir. Grid, Random ve Bayes toplam 1.210 deneme ve 9.350 sınıflandırıcı fit'i içerir.
 
-## Protokol kimliği ve devam
+## Bilimsel kimlik ve ortam
 
-`protocol_manifest.json`, sıralı anahtarlarla, UTF-8 ve boşluksuz kanonik JSON üzerinden SHA-256 üretir. Hash şunları kapsar.
+Her yöntem dizinindeki `protocol_manifest.json`, `protocol` alanını sıralı anahtarlarla, UTF-8 ve boşluksuz JSON olarak serileştirir. Bu içeriğin SHA-256 değeri `scientific_protocol_hash` alanındadır. Üç yöntem aynı train girdisiyle aynı değeri üretir.
 
-- Aktif split, embedding index ve matris dosyalarının ham bayt hash'leri. Ayrıca fit'e giren sıralı `X`, `y` ve grup dizileri.
-- Omurga, sınıf sırası ve sınıf–etiket eşlemesi.
-- Ortak uzaylar, bütün Grid noktaları, sklearn Pipeline ve varsayılanları, sabit değerler, dış/iç CV, kalibrasyon, HGB/MLP durdurma ve iterasyon ayarları.
-- Seed, metrik, bütçe, TPE başlangıcı ve native thread politikası.
-- İlgili kaynak dosyalarının LF-normalize SHA-256 değerleri. Python, NumPy, pandas, SciPy, scikit-learn, joblib, threadpoolctl ve Optuna sürümleri.
+- Aktif split ve embedding index CSV'leri sıralı hücreler üzerinden hash'lenir. LF/CRLF, UTF-8 BOM ve CSV alıntılama farkları aynı hücreleri üretiyorsa hash değişmez. Embedding matrisinin dosya SHA-256 değeri ve sıralı fit girdisinin `X`, etiket ve grup hash'leri de dahildir. Fit girdisi train ile sınırlıdır.
+- Sınıf sıralaması, etiket eşlemeleri, altı modelin varsayılanları ve ortak arama uzayları, sıralı Grid noktaları, kısmi Grid tasarımı, eğitim ve kalibrasyon ayarları, CV ve seed politikası dahildir.
+- Optimizasyon metriği ve yönü, üç deneme bütçesi, Random ve Optuna TPE ayarları ve bilimsel şema sürümü dahildir. Bilimsel davranış değiştiğinde protokol tanımını ve şema sürümünü güncelleyin.
 
-Çıktı yolu, zaman damgası, Git commit kimliği, model/yöntem alt seçimi, `--max-trials` ve dış iş sayısı kimliğe dahil edilmez. Bağımlılık sürümleri ve veri baytları değişirse kimlik değişir. CSV için satır sonu dönüşümü veri hash'ini de değiştirir. Donanım ve BLAS derlemesi aynı sürümlerde bile kayan nokta sonuçlarını etkileyebilir. Karşılaştırmalı süreleri aynı donanımda ve aynı dış iş sayısıyla ölçün.
+Yöntem seçimi, checkout dizini, yürütme zamanı, Git commit'i, kaynak kod SHA değerleri, Python ve bağımlılık sürümleri, işletim sistemi, donanım, `--n-jobs`, thread sınırları ve smoke deneme tavanı bilimsel kimlik dışında kalır. Onaylı A9 ham SHA-256 ve kullanılan split ile index'in gözlenen ham SHA-256 değerleri koşunun `data_provenance` alanındadır.
 
-Aynı manifestin `runs` alanı, hash dışında kalan yürütme isteklerini kaydeder. Her istek yöntem, model, seed, dış iş sayısı, istenen ve etkin deneme tavanı, CSV adı ve UTC zamanını içerir. Denemenin tamamlandığı CSV veya Optuna kaydından doğrulanır.
+Dizindeki `environment.json` hash'e göre indekslenmiş yürütme ortamlarını tutar. Her kayıt Python ve paket sürümlerini, işletim sistemini, SQLite sürümünü, modelleme kaynaklarının LF-normalize SHA-256 değerlerini, Git commit'ini ve çalışma ağacının durumunu, CPU/RAM bilgisini, `n_jobs` ve native thread ayarlarını içerir. Manifestteki koşular ve CSV'deki tamamlanmış denemeler ilgili `environment_hash` değerine başvurur. Analiz ortam farklarını alan değerleriyle bildirir ve bilimsel kimlikler aynıysa birleştirmeye izin verir. Devam sırasında ortam değişirse uyarı yeni koşu kaydında izlenebilir ve eski satırların ortam kimliği korunur. Donanım ve native kütüphane farkları süreleri ve kayan nokta sonuçlarını etkileyebilir. Süre karşılaştırmalarında donanımı ve dış iş sayısını kaydedin.
 
-Her CSV satırı ve Optuna çalışmasının `user_attrs` alanı aynı `protocol_hash` değerini taşır. Devam etmeden önce manifest, CSV şeması, kimlikler, geçerli skorlar ve yöntem/model/seed/trial eşleşmeleri kontrol edilir. Grid ve Random tam nokta sırasından eksik denemeleri seçer. Geçersiz skor satırı, parametreleri doğruysa yeniden değerlendirilir. Yinelenen veya uyuşmayan kimlikler, hatalı parametre sırası ve hash'siz eski çıktı hata verir. Eski denemeleri korumak için yeni çıktı dizini kullanın. Çıktı dizinini bir süreç yazar. CSV ve manifest aynı dizindeki geçici dosyadan atomik olarak güncellenir.
+## Kurulum
 
-Bayes'te Optuna otoritedir. Denemenin tüm sonuç satırı SQLite'a kaydedilir, sonra deneme tamamlanır ve CSV güncellenir. Veri tabanı sonucu varsa eksik veya skoru bozuk CSV satırı kurtarılır. Tam skor kaydedilmiş bir `RUNNING` denemesi tamamlanır. Tam skoru bulunmayan `RUNNING` denemesi `FAIL` olarak korunur. CSV'nin Optuna'da eşleşmeyen kaydı veya Optuna'daki geçersiz tamamlanmış sonuç ilerlemeyi durdurur. Çalışma yaratılıp ilk hash yazılmadan süreç kesilirse boş hash'siz çalışma da reddedilir.
+HPO, sonuç analizi ve `post_search` için `requirements-lock.txt` kullanın. Doğrulanan ortam CPython 3.12.3'tür. Ekip aynı Python sürümünü ve lock dosyasını kullanır. Windows kurulumu bu çalışma kapsamında denenmedi. Windows'ta `colorlog` platforma özel `colorama` bağımlılığını kurar. Görüntü çıkarımı, uygulama ve tam test paketi için ek proje bağımlılıkları `requirements.txt` içindedir. Gerekirse `python -m pip install -r requirements.txt -c requirements-lock.txt` ile bunları ortak sürümleri koruyarak kurun.
 
-Bayes sampler RNG durumu SQLite'a yazılmaz. Devam ederken seed, arama seed'i ve önceki deneme sayısından türetilir. Böylece ilk RNG akışı baştan tekrar etmez. Geçmiş denemeler ve skorları korunur. Kesintisiz koşuyla birebir aynı sonraki öneriler garanti edilmez. Dizin taşınacaksa manifest, üç CSV ve SQLite dosyasını arama kapalıyken birlikte taşıyın.
-
-## Çalıştırma
-
-Uğur'un incelemesinden sonra A9 split ile aşağıdaki komutları tek tek çalıştırın. `ZEYTINGOZ_SPLITS_PATH` ayarlıysa kaldırın. Varsayılan `results/` eski bir protokol içeriyorsa üç komutta aynı yeni `--out-dir` değerini, `post_search.py` için de `--results-dir` seçeneğini kullanın.
+### Ubuntu veya WSL
 
 ```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-lock.txt
+python -m pip check
+python --version
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+```
+
+### Windows PowerShell
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe --version
+$env:OMP_NUM_THREADS = "1"
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:MKL_NUM_THREADS = "1"
+```
+
+## Çıktılar, devam ve sonuç birleştirme
+
+| Yöntem | Dizin | Sonuç |
+|---|---|---|
+| Grid | `results/hpo/grid/` | `grid_results.csv` |
+| Random | `results/hpo/random/` | `random_results.csv` |
+| Bayes | `results/hpo/bayes/` | `bayes_results.csv`, `optuna.db` |
+
+Her dizinde kendi manifesti, ortam kayıtları ve tek-yazarlı `.hpo.lock` dosyası vardır. CSV ve JSON kayıtları aynı dizindeki geçici dosyalardan atomik olarak güncellenir. `--out-dir` kullanılan yöntemin doğrudan çıktı dizinidir. Geçici bölmenin varsayılanı `results/smoke/<yöntem>/` altındadır. Git sonuç CSV'lerini, manifestleri, ortam kayıtlarını ve Bayes veritabanını kabul eder. Kilitler, geçici yazma dosyaları ve SQLite yan dosyaları Git dışında kalır.
+
+Devam etmek için aynı yöntem, split ve çıktı diziniyle komutu yineleyin. Bilimsel hash uyuşmazlığı, hash'siz eski kayıt ve yinelenen deneme kimliği hata verir. Grid ve Random, beklenen noktaları denetler ve eksik ya da geçersiz skorlu noktaları değerlendirir. Eski sonuçları kendi dizinlerinde saklayın.
+
+Bayes'te SQLite tamamlanmış denemelerin kaynağıdır. Tam sonuç önce SQLite'a yazılır, deneme tamamlanır ve CSV güncellenir. Görülen skoru eksik `RUNNING` kaydı `FAIL` olarak korunur. Tam skoru yazılmış `RUNNING` kaydı tamamlanabilir. İlk oturumda önerilen denemeler `resumed=False` taşır. Aynı model/seed için sampler, önceki trial sayısı ve arama seed'iyle yeniden başlatıldığında yeni öneriler `resumed=True` taşır. SQLite'tan kurtarılan satır özgün bayrağını ve ortam kimliğini korur. Sonuç özeti `n_resumed` sayısını yöntem ve model bazında verir. Sampler RNG durumu saklanmadığından adaptif öneri dizisinin kesintisiz koşuyla birebir eşleşmesi garanti edilmez.
+
+İki makinede iş paylaşırken bir yöntemin tamamını tek makineye atayın. Koşular kapandıktan sonra her makineden üretilen yöntem dizinini bütün halinde ortak bir kökün altına kopyalayın. Bayes dizini SQLite dosyasını da içerir. İki makineden aynı yöntem dizini gelirse klasörleri üst üste kopyalamayın. Analiz kökü `grid/`, `random/` ve `bayes/` alt dizinlerini içerir. Başka bir kök için `post_search.py --results-dir <kök>` veya `load_search_results(<kök>)` kullanın.
+
+`analysis.py` ve uygulama doğrulanmış tamamlanmış satırları kullanır, eksik yöntemleri veya bütçeleri bildirir. `post_search.py` aynı okuyucuyla her yöntem/model/seed bütçesini ve aktif train protokolünü doğrular. Bayes'te CSV satırı SQLite'taki `COMPLETE` kaydıyla eşleşir. `post_search.py`, eksikler giderilince Optuna grafikleri, öğrenme eğrileri ve val üzerinden threshold seçimini çalıştırır. Test bölmesine erişim yasağı sürer.
+
+## Çalıştırma ve ortak commit
+
+A9 ve nihai HPO kodu main'e merge edildikten sonra ekip aynı temiz main commit'ini checkout eder. `hpo-v1` etiketi o ortak commit üzerinde ekip kararıyla oluşturulur. İki makinede kısa train-only denemeleriyle bilimsel hash'i karşılaştırın ve ardından gerçek yöntemleri paylaşılan commit üzerinden başlatın. `ZEYTINGOZ_SPLITS_PATH` geçici override'ını kaldırın.
+
+```bash
 python scripts/run_search.py --method grid --n-jobs 2
 python scripts/run_search.py --method random --n-jobs 2
 python scripts/run_search.py --method bayes --n-jobs 2
 ```
 
-Kısa bir resmi-train smoke için örnek komut aşağıdadır. Çok yöntemli kontrolde her yöntemi seed 42 ile çalıştırın ve aynı izole dizini kullanın. Smoke skorları model seçimi, holdout veya rapor için kullanılmaz.
+Resmî train'de kısa bir deneme için her yönteme ayrı bir çıktı dizini verin. Bayes devamını doğrulamak için aynı Bayes dizininde `--max-trials 2` ile yineleyin. Aşağıdaki komut örneğinde yalnızca seed 42 ve lojistik regresyon çalışır.
 
 ```bash
-python scripts/run_search.py --method grid --models logreg --max-trials 1 --n-jobs 2 \
-  --out-dir .cache/omer_g06/smoke
+for method in grid random bayes; do
+  python scripts/run_search.py --method "$method" --models logreg --seeds 42 --max-trials 1 \
+    --out-dir ".cache/omer_g06f/smoke/$method"
+done
 ```
 
-## G06 ölçümleri
+## G06 ölçümleri (önceki manifest şeması)
 
 Smoke protokolü `da8c12b1435c507053c30408f02ac4c75eedce17d2a9c73a629e41aa33b4dbc8`. Her yöntem ve modelden seed 42 ile birer deneme, toplam 18 deneme. Dizin `.cache/omer_g06/smoke/`. Optuna çalışma kimliği ve CSV eşleşmeleri doğrulandı. Ek bir lojistik denemesinde süreç SQLite tamamlandıktan ve CSV yazılmadan önce SIGKILL ile durduruldu. Devam işlemi ilk denemeyi SQLite’tan kurtardı ve ikinci denemeyi ekledi.
 

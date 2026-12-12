@@ -140,7 +140,7 @@ farklı olabilir. Arama tasarımı, manifest, uyumluluk ve devam kuralları
 | HistGradientBoosting (+PCA) | 24 | learning_rate, max_leaf_nodes, l2_regularization, min_samples_leaf, PCA bileşen sayısı |
 | MLP | 18 | hidden_layer_sizes, alpha, learning_rate_init, batch_size |
 
-Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı.
+Arama uzayları `src/zeytingoz/search_spaces.py` içinde tek yerde tanımlı. Ortak ortam kurulumu ve yöntem dizinleri [HPO protokolünde](docs/hpo_protocol.md) belgelenmiştir.
 
 **Smoke araması (deneme):** geçici bölmeyle çalışan aramalar sonuçlarını `results/smoke/`
 altına yazar (git dışı); geçici bölmeyle `results/`'a yazmak reddedilir.
@@ -160,14 +160,14 @@ alınır (yeni deneme yapılmaz). **Grid eğrisi, grid noktalarının 5 rastgele
 
 Optuna grafikleri (optimizasyon geçmişi, parametre önemi, parametre–skor ilişkisi):
 ```bash
-python scripts/analyze_optuna.py        # results/optuna.db -> results/figures/optuna/
+python scripts/analyze_optuna.py        # results/hpo/bayes/optuna.db -> results/figures/optuna/
 ```
 Önem ve slice grafiklerinde 5 seed'in denemeleri birleştirilir. Geçici bölmede
-`results/smoke/optuna.db` okunur, grafik başlıklarında "[DENEME]" yazar.
+`results/smoke/bayes/optuna.db` okunur, grafik başlıklarında "[DENEME]" yazar.
 
 ### Arama sonrası adımlar (tek komut)
 
-Üç arama bitince `post_search.py`, protokol manifestini, üç CSV'yi ve `optuna.db` kayıtlarını
+Üç arama bitince `post_search.py`, `results/hpo/{grid,random,bayes}/` dizinlerindeki manifestleri, CSV'leri ve Bayes SQLite kayıtlarını
 doğrular. Her yöntem, model ve seed için beklenen tamamlanmış denemeleri kontrol eder. Eksik varsa hangi
 yöntem/model/seed'in eksik olduğunu yazıp durur. Kontrol geçerse sırayla
 `analyze_optuna.py`, `learning_curves.py` ve `calibrate_threshold.py` çalışır. Bir adım hata
@@ -325,7 +325,7 @@ Uygulama modeli doğrudan çağırır (API'nin açık olması gerekmez). Sekmele
 | Sekme | İçerik |
 |---|---|
 | Teşhis | Dosya yükleme, kamera, "Örnek görüntüyle dene"; olasılık çubukları ve güven skoru. Güven `config.ABSTAIN_THRESHOLD` (geçici olarak 0,60) altındaysa "Emin değilim" uyarısı ve en olası iki sınıf. Grad-CAM ve bakım önerisi (`app/recommendations.json`) için ayrılmış alanlar. |
-| Model Karşılaştırma ve HPO Laboratuvarı | `results/` (ya da deneme için `results/smoke/`) CSV'lerinden: özet tablo, interaktif model ve yöntem seçimi, en iyi skor–deneme eğrileri (ortalama ± std), süre karşılaştırması, en iyi parametreler |
+| Model Karşılaştırma ve HPO Laboratuvarı | `results/hpo/` (ya da deneme için `results/smoke/`) altındaki yöntem dizinlerinden: özet tablo, interaktif model ve yöntem seçimi, en iyi skor–deneme eğrileri (ortalama ± std), süre karşılaştırması, en iyi parametreler |
 | Model Kartı | `app/model_card.md` ve yüklü model paketinin bilgileri |
 
 **Örnek görüntüler** (`app/examples/`) şimdilik her sınıftan birer tane. `splits.csv`
