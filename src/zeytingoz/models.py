@@ -39,6 +39,45 @@ SVM_CALIBRATION_SPLITS = 3
 SVM_CALIBRATION_SEED = 42
 HGB_MAX_ITER = 500
 MLP_MAX_ITER = 500
+SVM_CALIBRATION_METHOD = "sigmoid"
+SVM_CALIBRATION_ENSEMBLE = False
+
+# Bilimsel varsayılanlar, kurulu sklearn sürümünün get_params() çıktısından türetilmez.
+SCALER_DEFAULTS = {"with_mean": True, "with_std": True}
+PCA_DEFAULTS = {"n_components": 128, "svd_solver": "auto", "whiten": False, "tol": 0.0,
+                "iterated_power": "auto", "n_oversamples": 10, "power_iteration_normalizer": "auto"}
+MODEL_DEFAULTS = {
+    "logreg": {"C": 1.0, "class_weight": None, "dual": False, "fit_intercept": True,
+               "intercept_scaling": 1, "l1_ratio": 0.0, "solver": "lbfgs", "tol": 1e-4, "warm_start": False},
+    "svm": {"C": 1.0, "kernel": "rbf", "degree": 3, "gamma": "scale", "coef0": 0.0,
+            "shrinking": True, "tol": 1e-3, "class_weight": None, "max_iter": -1,
+            "decision_function_shape": "ovr", "break_ties": False},
+    "rf": {"n_estimators": 100, "criterion": "gini", "max_depth": None, "min_samples_split": 2,
+           "min_samples_leaf": 1, "min_weight_fraction_leaf": 0.0, "max_features": "sqrt",
+           "max_leaf_nodes": None, "min_impurity_decrease": 0.0, "bootstrap": True, "oob_score": False,
+           "warm_start": False, "class_weight": None, "ccp_alpha": 0.0, "max_samples": None,
+           "monotonic_cst": None},
+    "knn": {"n_neighbors": 5, "weights": "uniform", "algorithm": "auto", "leaf_size": 30,
+            "p": 2, "metric": "minkowski", "metric_params": None},
+    "hgb": {"loss": "log_loss", "learning_rate": 0.1, "max_leaf_nodes": 31, "max_depth": None,
+            "min_samples_leaf": 20, "l2_regularization": 0.0, "max_features": 1.0, "max_bins": 255,
+            "categorical_features": "from_dtype", "monotonic_cst": None, "interaction_cst": None,
+            "warm_start": False, "early_stopping": False, "scoring": "loss", "validation_fraction": 0.1,
+            "n_iter_no_change": 10, "tol": 1e-7, "class_weight": None},
+    "mlp": {"hidden_layer_sizes": (100,), "activation": "relu", "solver": "adam", "alpha": 1e-4,
+            "batch_size": "auto", "learning_rate": "constant", "learning_rate_init": 1e-3, "power_t": 0.5,
+            "shuffle": True, "tol": 1e-4, "warm_start": False, "momentum": 0.9, "nesterovs_momentum": True,
+            "early_stopping": False, "validation_fraction": 0.1, "beta_1": 0.9, "beta_2": 0.999,
+            "epsilon": 1e-8, "n_iter_no_change": 15, "max_fun": 15000},
+}
+
+
+def model_defaults(name: str) -> dict:
+    iteration_limits = {"logreg": 5000, "hgb": HGB_MAX_ITER, "mlp": MLP_MAX_ITER}
+    defaults = MODEL_DEFAULTS[name].copy()
+    if name in iteration_limits:
+        defaults["max_iter"] = iteration_limits[name]
+    return defaults
 
 MODEL_LABELS = {
     "logreg": "Lojistik Regresyon",
@@ -135,7 +174,7 @@ def build_model(
     seed: int = config.SEED,
     n_jobs: int = -1,
     calibration: str | None = None,
-    calibration_cv=3,
+    calibration_cv=SVM_CALIBRATION_SPLITS,
 ) -> Pipeline:
     """Model adı ve hiperparametrelerden eğitilmeye hazır bir Pipeline döndürür.
 
@@ -148,37 +187,41 @@ def build_model(
     if calibration not in (None, *CALIBRATION_METHODS):
         raise ValueError(f"Bilinmeyen kalibrasyon: {calibration}. Seçenekler: {CALIBRATION_METHODS}")
     p = dict(params or {})
-    steps: list = [("scaler", StandardScaler())]
+    defaults = model_defaults(name) if name in MODEL_DEFAULTS else {}
+    steps: list = [("scaler", StandardScaler(**SCALER_DEFAULTS))]
 
     if name == "logreg":
-        clf = LogisticRegression(max_iter=5000, random_state=seed, **p)
+        # Eski çağıranlar penalty= ile farklı düzenlileştirme isteyebilir.
+        if "penalty" in p:
+            defaults.pop("l1_ratio")
+        clf = LogisticRegression(max_iter=defaults.pop("max_iter"), random_state=seed, **(defaults | p))
     elif name == "svm":
         if p.pop("probability", False):
             raise ValueError("SVC'nin dahili olasılık kalibrasyonu group_id kullanamaz.")
-        clf = SVC(kernel="rbf", random_state=seed, **p)
+        clf = SVC(kernel=defaults.pop("kernel"), random_state=seed, **(defaults | p))
         if calibration != "none":
             estimator = Pipeline([*steps, ("svc", clf)])
-            calibrated = GroupedSVMCalibration(estimator, method=calibration or "sigmoid",
-                                               cv=calibration_cv, ensemble=False)
+            calibrated = GroupedSVMCalibration(estimator, method=calibration or SVM_CALIBRATION_METHOD,
+                                               cv=calibration_cv, ensemble=SVM_CALIBRATION_ENSEMBLE)
             return Pipeline([("clf", calibrated)])
     elif name == "rf":
-        clf = RandomForestClassifier(n_jobs=n_jobs, random_state=seed, **p)
+        clf = RandomForestClassifier(n_jobs=n_jobs, random_state=seed, **(defaults | p))
     elif name == "knn":
-        clf = KNeighborsClassifier(n_jobs=n_jobs, **p)
+        clf = KNeighborsClassifier(n_jobs=n_jobs, **(defaults | p))
     elif name == "hgb":
         # 1280 boyutta ağaç kurmak yavaş (eğitim başına ~15 sn); PCA ile 8 kat hızlanıyor
         # ve skor düşmüyor. Bileşen sayısı da bir hiperparametre.
-        steps.append(("pca", PCA(n_components=int(p.pop("pca_components", 128)), random_state=seed)))
-        clf = HistGradientBoostingClassifier(
-            max_iter=HGB_MAX_ITER, early_stopping=False, random_state=seed, **p
-        )
+        components = int(p.pop("pca_components", PCA_DEFAULTS["n_components"]))
+        steps.append(("pca", PCA(random_state=seed, **(PCA_DEFAULTS | {"n_components": components}))))
+        clf = HistGradientBoostingClassifier(max_iter=defaults.pop("max_iter"),
+                                             early_stopping=defaults.pop("early_stopping"),
+                                             random_state=seed, **(defaults | p))
     elif name == "mlp":
         if "hidden_layer_sizes" in p:
             p["hidden_layer_sizes"] = decode_hidden_layers(p["hidden_layer_sizes"])
         # Adam eğitim kaybı iyileşmezse durabilir. Ayrı bir validasyon alt kümesi kullanılmaz.
-        clf = MLPClassifier(
-            max_iter=MLP_MAX_ITER, early_stopping=False, n_iter_no_change=15, random_state=seed, **p
-        )
+        clf = MLPClassifier(max_iter=defaults.pop("max_iter"), early_stopping=defaults.pop("early_stopping"),
+                            n_iter_no_change=defaults.pop("n_iter_no_change"), random_state=seed, **(defaults | p))
     elif name == "dummy":
         clf = DummyClassifier(random_state=seed, **p)
     else:

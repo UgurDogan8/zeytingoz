@@ -1,13 +1,12 @@
 """Streamlit uygulamasının başsız (headless) duman testleri: AppTest betiği tarayıcısız çalıştırır."""
-import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from zeytingoz import config
+from conftest import fake_search_scores
+from zeytingoz import config, search
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py")
 TIMEOUT = 60
@@ -90,23 +89,20 @@ def test_missing_model_shows_error_not_crash(tmp_path, monkeypatch, no_results):
     assert "Model yüklenemedi" in _texts(at.error)
 
 
-def _write_results(folder, rng_seed=0):
-    rng = np.random.default_rng(rng_seed)
-    rows = [
-        {"method": method, "model": model, "seed": seed, "trial": t, "params": json.dumps({"C": float(t + 1)}),
-         "f1_macro_mean": float(rng.uniform(0.8, 0.95)), "f1_macro_std": 0.01, "fit_seconds": 1.0, "wall_seconds": 0.5}
-        for model in ("logreg", "knn")
-        for method, seeds in {"grid": [42], "random": [42, 43], "bayes": [42, 43]}.items()
-        for seed in seeds for t in range(4)
-    ]
-    df = pd.DataFrame(rows)
-    folder.mkdir(parents=True, exist_ok=True)
-    for method in ("grid", "random", "bayes"):
-        df[df.method == method].to_csv(folder / f"{method}_results.csv", index=False)
+def _write_results(folder, monkeypatch):
+    X = np.zeros((90, 3))
+    y = np.repeat([0, 1, 2], 30)
+    groups = np.arange(len(y)) // 2
+    rng = np.random.default_rng(0)
+    with monkeypatch.context() as patch:
+        patch.setattr(search, "evaluate", lambda *a, **k: fake_search_scores(float(rng.uniform(0.8, 0.95))))
+        for method in search.METHODS:
+            search.run_batch(method, ["logreg", "knn"], [42], X, y, groups,
+                             out_dir=folder / method, max_trials=2)
 
 
 def test_comparison_tab_reads_results(make_bundle, monkeypatch, no_results):
-    _write_results(no_results)
+    _write_results(no_results / "hpo", monkeypatch)
     monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
     at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
     assert not at.exception
@@ -124,7 +120,7 @@ def test_comparison_tab_reads_results(make_bundle, monkeypatch, no_results):
 
 
 def test_comparison_tab_marks_smoke_results(make_bundle, monkeypatch, no_results):
-    _write_results(no_results / "smoke")  # yalnızca smoke sonuçları var
+    _write_results(no_results / "smoke", monkeypatch)  # yalnızca smoke sonuçları var
     monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
     at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
     assert not at.exception

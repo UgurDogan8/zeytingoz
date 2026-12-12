@@ -88,7 +88,7 @@ def evaluate(
 
 
 def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, scores: dict,
-             protocol_hash: str) -> dict:
+             scientific_protocol_hash: str, environment_hash: str, resumed: bool = False) -> dict:
     """Arama sonuç CSV'lerinin ortak satır formatı."""
     return {
         "method": method,
@@ -96,14 +96,16 @@ def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, 
         "seed": seed,
         "trial": trial,
         "params": json.dumps(params, sort_keys=True),
-        "protocol_hash": protocol_hash,
+        "scientific_protocol_hash": scientific_protocol_hash,
+        "environment_hash": environment_hash,
+        "resumed": resumed,
         **scores,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
 
 
 RESULT_COLUMNS = (
-    ["method", "model", "seed", "trial", "params", "protocol_hash"]
+    ["method", "model", "seed", "trial", "params", "scientific_protocol_hash", "environment_hash", "resumed"]
     + [f"{m}_{s}" for m in METRIC_NAMES for s in ("mean", "std")]
     + ["fold_f1_macro", "fit_seconds", "wall_seconds", "timestamp"]
 )

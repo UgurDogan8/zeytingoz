@@ -1,7 +1,7 @@
 """Aramalar bittikten sonraki adımları sırayla çalıştırır: kontrol -> Optuna analizi ->
 öğrenme eğrileri -> kalibrasyon ve çekimser kalma eşiği.
 
-0. Kontrol: results/{grid,random,bayes}_results.csv ve results/optuna.db var mı, her
+0. Kontrol: results/hpo/{grid,random,bayes}/ içindeki sonuçlar ve bayes/optuna.db var mı, her
    yöntem / model / seed beklenen sayıda deneme içeriyor mu (bütçe: search_spaces.budget;
    seed'ler: grid için config.SEED, random ve bayes için config.SEEDS). Eksik varsa hangi
    yöntem/model/seed'in eksik olduğu yazılır ve hiçbir adım çalışmaz.
@@ -32,20 +32,14 @@ import time
 import traceback
 from pathlib import Path
 
-import optuna
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
+from zeytingoz.analysis import budget_issues, expected_trials, inspect_search_results, method_directories  # noqa: E402
 from zeytingoz.calibration import RULES  # noqa: E402
-from zeytingoz.data import forbid_splits  # noqa: E402
+from zeytingoz.data import forbid_splits, load_split  # noqa: E402
 from zeytingoz.models import MODEL_NAMES  # noqa: E402
-from zeytingoz.protocol import MANIFEST_NAME, data_hashes, method_seeds  # noqa: E402
-from zeytingoz.protocol import read_manifest  # noqa: E402
-from zeytingoz.search import (  # noqa: E402
-    METHODS, check_deterministic_rows, read_result_rows, results_path, same_result_row, storage_url,
-    stored_bayes_row, valid_scores,
-)
-from zeytingoz.search_spaces import budget  # noqa: E402
+from zeytingoz.protocol import METHODS, SCIENTIFIC_HASH, make_manifest, method_seeds  # noqa: E402
+from zeytingoz.search import results_path, results_root  # noqa: E402
 from zeytingoz.utils import get_logger  # noqa: E402
 
 log = get_logger()
@@ -54,100 +48,19 @@ STEP_NAMES = ["analyze_optuna", "learning_curves", "calibrate_threshold"]
 
 
 # --- 0. Kontrol --------------------------------------------------------------------
-def expected_trials(models: list[str], max_trials: int | None = None) -> dict[tuple[str, str, int], int]:
-    """(yöntem, model, seed) -> beklenen deneme sayısı."""
-    out = {}
-    for method in METHODS:
-        for model in models:
-            n = budget(model) if max_trials is None else min(budget(model), max_trials)
-            for seed in method_seeds(method):
-                out[(method, model, seed)] = n
-    return out
-
-
-def _fmt_trials(trials) -> str:
-    trials = sorted(trials)
-    return ", ".join(map(str, trials[:10])) + (f" ... (+{len(trials) - 10})" if len(trials) > 10 else "")
-
-
 def check_results(base: Path, models: list[str], max_trials: int | None = None) -> tuple[list[str], list[str]]:
-    """(eksikler, uyarılar). Eksik listesi boş değilse sonraki adımlar çalıştırılmamalı."""
-    expected = expected_trials(models, max_trials)
-    missing: list[str] = []
-    warnings: list[str] = []
-
+    """(Eksikler, uyarılar). Eksik varsa sonraki adımlar çalıştırılmaz."""
     try:
-        manifest = read_manifest(base / MANIFEST_NAME)
-        identity = manifest["protocol_hash"]
-        if any(manifest["protocol"]["data"].get(k) != value for k, value in data_hashes().items()):
-            raise ValueError("Arama manifestinin split veya embedding hash'leri aktif verilerle uyuşmuyor.")
-    except (KeyError, OSError, ValueError) as exc:
-        return [str(exc)], warnings
-
-    bayes_rows = {}
-    for method in METHODS:
-        path = results_path(method, base)
-        if not path.exists():
-            missing.append(f"{method}: {_rel(path)} yok (python scripts/run_search.py --method {method})")
-            continue
-        try:
-            rows = read_result_rows(path, method, identity)
-            if method != "bayes":
-                check_deterministic_rows(rows, method)
-        except ValueError as exc:
-            missing.append(str(exc))
-            continue
-        valid = {key: row for key, row in rows.items() if valid_scores(row)}
-        if method == "bayes":
-            bayes_rows = valid
-        for (m, model, seed), n in expected.items():
-            if m != method:
-                continue
-            got = {trial for mo, s, trial in valid if (mo, s) == (model, seed)}
-            key = f"{method}/{model}/seed={seed}"
-            if method == "bayes":
-                if len(got) < n:
-                    missing.append(f"{key}: {len(got)}/{n} deneme")
-            else:
-                lacking = set(range(n)) - got
-                if lacking:
-                    missing.append(f"{key}: {len(got & set(range(n)))}/{n} deneme; eksik trial: {_fmt_trials(lacking)}")
-            if len(got) > n:
-                warnings.append(f"{key}: beklenen {n}, bulunan {len(got)} deneme (fazla)")
-
-    db = base / "optuna.db"
-    if not db.exists():
-        missing.append(f"bayes: {_rel(db)} yok")
-    else:
-        optuna.logging.set_verbosity(optuna.logging.WARNING)
-        storage = storage_url(db)
-        names = set(optuna.get_all_study_names(storage))
-        for (method, model, seed), n in expected.items():
-            if method != "bayes":
-                continue
-            name = f"{model}_seed{seed}"
-            key = f"bayes/{model}/seed={seed}"
-            if name not in names:
-                missing.append(f"{key}: optuna.db'de '{name}' çalışması yok")
-                continue
-            study = optuna.load_study(study_name=name, storage=storage)
-            if study.user_attrs.get("protocol_hash") != identity:
-                missing.append(f"{key}: Optuna protocol_hash değeri yok veya uyuşmuyor.")
-                continue
-            complete = [trial for trial in study.get_trials(deepcopy=False) if trial.state == optuna.trial.TrialState.COMPLETE]
-            if len(complete) < n:
-                missing.append(f"{key}: optuna.db'de {len(complete)}/{n} tamamlanmış deneme")
-            try:
-                recorded = {t.number: stored_bayes_row(t, model, seed, identity) for t in complete}
-            except ValueError as exc:
-                missing.append(str(exc))
-                continue
-            csv_rows = {t: row for (mo, s, t), row in bayes_rows.items() if (mo, s) == (model, seed)}
-            if recorded.keys() != csv_rows.keys() or any(
-                not same_result_row(csv_rows[t], row) for t, row in recorded.items()
-            ):
-                missing.append(f"{key}: Optuna ve CSV kayıtları uyuşmuyor. Bayes aramasını aynı dizinde sürdürün.")
-    return missing, warnings
+        results = inspect_search_results(method_directories(base))
+        if results.scientific_hash is not None:
+            with forbid_splits("val", "test"):
+                X, y, index = load_split("train")
+                active = make_manifest(X, y, index["group_id"].to_numpy())
+            if results.scientific_hash != active[SCIENTIFIC_HASH]:
+                raise ValueError("Arama manifestleri aktif verilerin ve kodun bilimsel protokolüyle uyuşmuyor.")
+    except (OSError, ValueError) as exc:
+        return [str(exc)], []
+    return results.issues + budget_issues(results, models, max_trials), results.warnings
 
 
 # --- 1-3. Adımlar ------------------------------------------------------------------
@@ -162,8 +75,9 @@ class StepResult:
 def step_argv(name: str, args: argparse.Namespace, base: Path) -> list[str]:
     model_args = ["--model", args.model, "--params", json.dumps(args.params, ensure_ascii=False)]
     if name == "analyze_optuna":
-        return ["--models", *args.models, "--db", str(base / "optuna.db"),
-                "--out-dir", str(base / "figures" / "optuna")]
+        figures_root = config.RESULTS_DIR if base == config.RESULTS_DIR / "hpo" else base
+        return ["--models", *args.models, "--db", str(base / "bayes" / "optuna.db"),
+                "--out-dir", str(figures_root / "figures" / "optuna")]
     if name == "learning_curves":
         return [*model_args, "--sizes", str(args.sizes), "--n-values", str(args.n_values), "--n-jobs", str(args.n_jobs)]
     if name == "calibrate_threshold":
@@ -219,7 +133,7 @@ def print_plan(base: Path, args: argparse.Namespace, dev: bool) -> None:
     expected = expected_trials(args.models, args.max_trials)
     print("[KURU ÇALIŞTIRMA] Hiçbir şey çalıştırılmadı; sırayla şunlar yapılacak:\n")
     print(f"Bölme: {_rel(config.SPLITS_PATH)}{' [GEÇİCİ]' if dev else ''}")
-    print(f"0. Kontrol: {', '.join(_rel(results_path(m, base)) for m in METHODS)}, {_rel(base / 'optuna.db')}")
+    print(f"0. Kontrol: {', '.join(_rel(results_path(m, base / m)) for m in METHODS)}, {_rel(base / 'bayes' / 'optuna.db')}")
     for method in METHODS:
         seeds = method_seeds(method)
         total = sum(n for (me, _, _), n in expected.items() if me == method)
@@ -251,7 +165,7 @@ def main(argv: list[str] | None = None) -> list[StepResult]:
                         help="Kontrol edilecek ve Optuna analizine girecek modeller (varsayılan: hepsi)")
     parser.add_argument("--max-trials", type=int, default=None,
                         help="Yalnızca geçici bölmede: run_search.py --max-trials ile yapılan smoke aramalar için")
-    parser.add_argument("--results-dir", type=Path, default=None, help="Arama CSV, manifest ve Optuna DB klasörü")
+    parser.add_argument("--results-dir", type=Path, default=None, help="grid, random ve bayes alt dizinlerini içeren HPO kökü")
     parser.add_argument("--n-jobs", type=int, default=1, help="Öğrenme eğrisi için paralel iş sayısı")
     parser.add_argument("--sizes", type=int, default=8, help="learning_curves.py --sizes")
     parser.add_argument("--n-values", type=int, default=9, help="learning_curves.py --n-values")
@@ -265,7 +179,7 @@ def main(argv: list[str] | None = None) -> list[StepResult]:
     dev = config.using_dev_split()
     if args.max_trials is not None and not dev:
         sys.exit("--max-trials yalnızca geçici bölmede kullanılır; gerçek sonuçlar tam bütçeyle kontrol edilir.")
-    base = args.results_dir or (config.RESULTS_DIR / "smoke" if dev else config.RESULTS_DIR)
+    base = args.results_dir or results_root()
 
     if args.dry_run:
         print_plan(base, args, dev)

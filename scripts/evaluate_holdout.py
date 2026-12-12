@@ -73,9 +73,12 @@ def file_md5(path: Path) -> str:
 
 
 def best_from_results(results_dir: Path) -> tuple[str, dict]:
-    df = load_search_results(results_dir)
+    try:
+        df = load_search_results(results_dir)
+    except ValueError as exc:
+        sys.exit(str(exc))
     if df.empty:
-        sys.exit(f"{results_dir} içinde *_results.csv yok.")
+        sys.exit(f"{results_dir} altında doğrulanmış arama sonucu yok.")
     best = df.loc[df["f1_macro_mean"].idxmax()]
     return best["model"], json.loads(best["params"])
 
@@ -192,7 +195,7 @@ def main(argv: list[str] | None = None) -> dict | None:
     parser.add_argument("--from-results", action="store_true",
                         help="Arama sonuçlarındaki en iyi konfigürasyon (YALNIZCA geçici bölmede)")
     parser.add_argument("--results-dir", type=Path, default=None,
-                        help="--from-results için *_results.csv klasörü (varsayılan: results/smoke)")
+                        help="--from-results için grid, random ve bayes alt dizinlerini içeren HPO kökü (varsayılan: results/smoke)")
     parser.add_argument("--dry-run", action="store_true", help="Neyin çalışacağını göster; test setine dokunma")
     parser.add_argument("--force", action="store_true", help="Test daha önce kullanıldıysa yine de çalıştır")
     parser.add_argument("--no-bundle", action="store_true", help="Model paketini kaydetme")

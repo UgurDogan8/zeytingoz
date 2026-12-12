@@ -27,4 +27,8 @@ Thumbs.db
 .cache/
 results/dev/
 results/smoke/
-results/.hpo.lock
+results/**/.hpo.lock
+results/**/.hpo-tmp-*
+results/**/optuna.db-journal
+results/**/optuna.db-wal
+results/**/optuna.db-shm

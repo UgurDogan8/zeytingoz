@@ -26,6 +26,8 @@ from zeytingoz import config
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
 from zeytingoz.models import MODEL_LABELS
 from zeytingoz.analysis import best_params, best_so_far, grid_note, load_search_results, summary_table
+from zeytingoz.protocol import MANIFEST_NAME, METHODS
+from zeytingoz.search import results_path
 
 APP_DIR = Path(__file__).resolve().parent
 EXAMPLES_DIR = APP_DIR / "examples"
@@ -196,9 +198,11 @@ def tab_diagnosis() -> None:
 # --- Sekme 2: Model Karşılaştırma ve HPO Laboratuvarı ---------------------------
 def _results_sources() -> dict[str, Path]:
     """Sonuç CSV'si olan klasörler: gerçek sonuçlar ve (varsa) smoke denemesi."""
-    candidates = {"Gerçek sonuçlar (results/)": config.RESULTS_DIR,
+    candidates = {"Gerçek sonuçlar (results/hpo/)": config.RESULTS_DIR / "hpo",
                   "Smoke denemesi (results/smoke/) — rapora girmez": config.RESULTS_DIR / "smoke"}
-    return {k: v for k, v in candidates.items() if any(v.glob("*_results.csv"))}
+    return {label: root for label, root in candidates.items()
+            if any((root / method / MANIFEST_NAME).exists() or results_path(method, root / method).exists()
+                   for method in METHODS)}
 
 
 def _method_scale(methods: list[str]) -> alt.Scale:
@@ -209,14 +213,24 @@ def tab_comparison() -> None:
     sources = _results_sources()
     if not sources:
         st.info(
-            "Sonuçlar henüz yok. Hiperparametre aramaları bitince `results/grid_results.csv`, "
-            "`random_results.csv` ve `bayes_results.csv` burada görünecek."
+            "Sonuçlar henüz yok. Arama tamamlanınca `results/hpo/` içindeki yöntem sonuçları burada görünecek."
         )
         return
     source = st.radio("Veri", list(sources), horizontal=True, key="hpo_source")
     if "smoke" in str(sources[source]):
         st.warning("**DENEME verisi** (geçici bölme, kısa arama). Bu sayılar rapora girmez.", icon="🧪")
-    df = load_search_results(sources[source])
+    try:
+        df = load_search_results(sources[source])
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    if df.attrs["warnings"]:
+        with st.expander("Sonuç kontrolü ve ortam uyarıları"):
+            for warning in df.attrs["warnings"]:
+                st.text(warning)
+    if df.empty:
+        st.info("Doğrulanmış tamamlanmış deneme bulunamadı.")
+        return
 
     # --- Özet tablo: tüm modeller ---------------------------------------------------
     st.subheader("En iyi skorlar (5 katlı gruplu CV, macro-F1)")

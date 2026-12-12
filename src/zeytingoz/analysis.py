@@ -1,4 +1,4 @@
-"""Arama sonuçlarının (results/<yöntem>_results.csv) ortak analizi.
+"""Arama sonuçlarının (results/hpo/<yöntem>/) ortak analizi.
 
 Streamlit'teki "Model Karşılaştırma ve HPO Laboratuvarı" sekmesi ve Ömer'in arama
 stratejisi karşılaştırması (B3) aynı fonksiyonları kullanır. İstatistiksel testler burada yok.
@@ -11,14 +11,30 @@ grid sonuçları config.SEEDS'in ilk k seed'iyle k rastgele sıraya sokulur; her
 from __future__ import annotations
 
 import json
+import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import optuna
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import config
 
-METHOD_ORDER = ["grid", "random", "bayes"]
+from .environment import ENVIRONMENT_NAME, environment_differences, read_environments
+from .models import MODEL_NAMES
+from .objective import RESULT_COLUMNS
+from .protocol import MANIFEST_NAME, METHODS, SCIENTIFIC_HASH, method_seeds
+from .search import (
+    check_deterministic_rows, check_row_environments, read_method_manifest, read_result_rows,
+    readonly_storage, results_path, results_root, same_result_row, stored_bayes_row,
+    study_summaries, valid_scores,
+)
+from .search_spaces import budget
+
+log = logging.getLogger("zeytingoz")
+METHOD_ORDER = METHODS
 METRIC = "f1_macro_mean"
 
 
@@ -28,15 +44,162 @@ def grid_note(grid_permutations: int) -> str:
     return "Grid eğrisi, grid noktalarının sabit (parametre) sırasına bağlıdır."
 
 
-def load_search_results(results_dir: str | Path = config.RESULTS_DIR) -> pd.DataFrame:
-    """Tüm *_results.csv dosyalarını birleştirir; hiç yoksa boş DataFrame döner."""
-    files = sorted(Path(results_dir).glob("*_results.csv"))
-    if not files:
-        return pd.DataFrame()
-    results = pd.concat([pd.read_csv(f, dtype={"protocol_hash": str}) for f in files], ignore_index=True)
-    if "protocol_hash" in results and (results["protocol_hash"].isna().any() or results["protocol_hash"].nunique() > 1):
-        raise ValueError("Arama sonuçları eksik veya farklı protocol_hash değerleri içeriyor.")
+@dataclass
+class SearchResults:
+    scientific_hash: str | None = None
+    rows: dict = field(default_factory=dict)
+    bayes_counts: dict = field(default_factory=dict)
+    issues: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def frame(self) -> pd.DataFrame:
+        frame = pd.DataFrame(
+            [row for rows in self.rows.values() for row in rows.values()], columns=RESULT_COLUMNS
+        )
+        for key in ("seed", "trial", "fit_seconds", "wall_seconds", *(
+            col for col in RESULT_COLUMNS if col.endswith(("_mean", "_std"))
+        )):
+            frame[key] = pd.to_numeric(frame[key])
+        frame["resumed"] = frame["resumed"].eq("True")
+        return frame
+
+
+def method_directories(base: Path) -> dict[str, Path]:
+    if any(base.glob("*_results.csv")) or (base / MANIFEST_NAME).exists() or (base / "optuna.db").exists():
+        raise ValueError(f"{base}: eski veya düz sonuç yapısı. Üç yöntem alt dizinini içeren HPO kökünü verin.")
+    return {method: base / method for method in METHODS}
+
+
+def _bayes_complete(db, identity, csv_rows, environments, results):
+    if not db.exists():
+        results.issues.append(f"bayes: {db} yok")
+        return {}
+    verified = {}
+    with readonly_storage(db) as storage:
+        for name in study_summaries(storage, identity):
+            model, seed_text = name.split("_seed")
+            seed = int(seed_text)
+            study = optuna.load_study(study_name=name, storage=storage)
+            complete = {}
+            for trial in study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.COMPLETE,)):
+                key = model, seed, trial.number
+                complete[key] = stored_bayes_row(trial, model, seed, identity)
+            check_row_environments(complete, environments)
+            if len(complete) > budget(model):
+                raise ValueError(f"{name}: tamamlanmış Optuna denemeleri tam bütçeyi aşıyor.")
+            results.bayes_counts[model, seed] = len(complete)
+            current = {key: row for key, row in csv_rows.items() if key[:2] == (model, seed)}
+            matched = {key: row for key, row in current.items()
+                       if key in complete and same_result_row(row, complete[key])}
+            if complete.keys() != matched.keys() or current.keys() != matched.keys():
+                results.issues.append(f"bayes/{model}/seed={seed}: Optuna ve CSV kayıtları uyuşmuyor.")
+            verified.update(matched)
+        for model, seed in sorted({key[:2] for key in csv_rows} - results.bayes_counts.keys()):
+            results.issues.append(f"bayes/{model}/seed={seed}: CSV denemelerinin Optuna çalışması yok.")
+    return verified
+
+
+def inspect_search_results(directories: dict[str, Path], *, bayes_db: Path | None = None) -> SearchResults:
+    """Yalnızca uyumlu manifestlerden geçmiş, tamamlanmış satırları bir araya getirir."""
+    results = SearchResults()
+    used_environments = {}
+    for method, directory in directories.items():
+        path = results_path(method, directory)
+        manifest_path = directory / MANIFEST_NAME
+        db = bayes_db if method == "bayes" and bayes_db is not None else directory / "optuna.db"
+        if not manifest_path.exists():
+            if any(directory.glob("*_results.csv")) or db.exists():
+                raise ValueError(f"{directory}: {MANIFEST_NAME} yok. Eski veya hash'siz sonuçlar kullanılamaz.")
+            results.issues.append(f"{method}: {path} yok")
+            continue
+        manifest = read_method_manifest(directory, method)
+        identity = manifest[SCIENTIFIC_HASH]
+        if results.scientific_hash is not None and results.scientific_hash != identity:
+            raise ValueError(f"{directory}: farklı {SCIENTIFIC_HASH} ({identity} ≠ {results.scientific_hash}).")
+        results.scientific_hash = identity
+        name = manifest.get("csv")
+        if not isinstance(name, str) or Path(name).name != name or Path(name).suffix != ".csv":
+            raise ValueError(f"{manifest_path}: sonuç CSV adı geçersiz.")
+        path = directory / name
+        rows = read_result_rows(path, method, identity)
+        environments = read_environments(directory / ENVIRONMENT_NAME)
+        check_row_environments(rows, environments)
+        if any(run["environment_hash"] not in environments for run in manifest["runs"]):
+            raise ValueError(f"{manifest_path}: koşu ortam kaydı eksik.")
+        for row in rows.values():
+            key = row["environment_hash"]
+            _, methods = used_environments.setdefault(key, (environments[key], set()))
+            methods.add(method)
+        has_csv = path.exists()
+        if not has_csv:
+            results.issues.append(f"{method}: {path} yok")
+        valid = {key: row for key, row in rows.items() if valid_scores(row)}
+        for model, seed, trial in sorted(rows.keys() - valid.keys()):
+            results.issues.append(f"{method}/{model}/seed={seed}/trial={trial}: bozuk veya eksik skor.")
+        if method == "bayes":
+            try:
+                valid = _bayes_complete(db, identity, valid, environments, results)
+            except (OSError, RuntimeError, SQLAlchemyError) as exc:
+                raise ValueError(f"{db}: Optuna sonuçları okunamadı. {exc}") from exc
+        else:
+            check_deterministic_rows(rows, method)
+        if has_csv:
+            results.rows[method] = valid
+
+    if len(used_environments) > 1:
+        (reference_hash, (reference, reference_methods)), *others = sorted(used_environments.items())
+        for new_hash, (environment, methods) in others:
+            differences = ", ".join(environment_differences(reference, environment))
+            results.warnings.append(
+                f"HPO ortamları farklı ({'/'.join(sorted(reference_methods))} {reference_hash[:12]} → "
+                f"{'/'.join(sorted(methods))} {new_hash[:12]}): {differences}"
+            )
     return results
+
+
+def expected_trials(models: list[str], max_trials: int | None = None) -> dict[tuple[str, str, int], int]:
+    return {(method, model, seed): budget(model) if max_trials is None else min(budget(model), max_trials)
+            for method in METHODS for model in models for seed in method_seeds(method)}
+
+
+def budget_issues(results: SearchResults, models: list[str], max_trials: int | None = None) -> list[str]:
+    issues = []
+    for (method, model, seed), n in expected_trials(models, max_trials).items():
+        if method not in results.rows:
+            continue
+        got = {trial for mo, s, trial in results.rows[method] if (mo, s) == (model, seed)}
+        key = f"{method}/{model}/seed={seed}"
+        if method == "bayes":
+            count = results.bayes_counts.get((model, seed))
+            if count is None:
+                issues.append(f"{key}: optuna.db'de '{model}_seed{seed}' çalışması yok")
+            elif count < n:
+                issues.append(f"{key}: optuna.db'de {count}/{n} tamamlanmış deneme")
+            if len(got) != n:
+                issues.append(f"{key}: {len(got)}/{n} doğrulanmış deneme")
+        else:
+            lacking = set(range(n)) - got
+            if lacking:
+                listed = ", ".join(map(str, sorted(lacking)[:10]))
+                if len(lacking) > 10:
+                    listed += f" ... (+{len(lacking) - 10})"
+                issues.append(f"{key}: {n - len(lacking)}/{n} deneme; eksik trial: {listed}")
+            if len(got) > n:
+                issues.append(f"{key}: beklenen {n}, bulunan {len(got)} deneme (fazla)")
+    return issues
+
+
+def load_search_results(results_dir: str | Path | None = None) -> pd.DataFrame:
+    """Grafik ve özetler için doğrulanmış satırlar ve görünür uyarılar."""
+    base = Path(results_dir) if results_dir is not None else results_root()
+    results = inspect_search_results(method_directories(base))
+    warnings = results.issues + budget_issues(results, MODEL_NAMES) + results.warnings
+    for warning in warnings:
+        log.warning(warning)
+    frame = results.frame()
+    frame.attrs["warnings"] = warnings
+    frame.attrs[SCIENTIFIC_HASH] = results.scientific_hash
+    return frame
 
 
 def _ordered(methods) -> list[str]:
@@ -109,7 +272,11 @@ def summary_table(df: pd.DataFrame, metric: str = METRIC, grid_permutations: int
                 "fit_seconds": float(per_seed["fit"].mean()), "wall_seconds": float(per_seed["wall"].mean()),
                 "n_runs": int(len(per_seed)),
             })
-    return pd.DataFrame(rows)
+    table = pd.DataFrame(rows)
+    if not table.empty and "resumed" in df:
+        counts = df.groupby(["model", "method"])["resumed"].sum().rename("n_resumed")
+        table = table.join(counts, on=["model", "method"])
+    return table
 
 
 def best_params(df: pd.DataFrame, model: str, metric: str = METRIC) -> pd.DataFrame:

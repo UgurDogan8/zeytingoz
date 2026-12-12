@@ -1,26 +1,27 @@
 """Bilimsel HPO protokolünün taşınabilir, kanonik kimliği."""
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
-import platform
 from dataclasses import asdict
-from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
-from sklearn.base import BaseEstimator
 
-from . import config
-from .models import MODEL_NAMES, SVM_CALIBRATION_SEED, SVM_CALIBRATION_SPLITS, build_model
-from .objective import MODEL_N_JOBS, N_SPLITS, NATIVE_THREADS, OPTIMIZATION_METRIC
-from .search_spaces import GRID, SPACE, budget, grid_points
+from . import config, models
+from .metrics import METRIC_NAMES
+from .models import MODEL_NAMES
+from .objective import N_SPLITS, OPTIMIZATION_METRIC
+from .search_spaces import FRACTIONAL_GRID_COUNTS, GRID, GRID_DESIGN_SEED, SPACE, grid_points
 
 MANIFEST_NAME = "protocol_manifest.json"
-SOURCE_FILES = ("data.py", "metrics.py", "models.py", "objective.py", "protocol.py", "search.py", "search_spaces.py")
-DEPENDENCIES = ("numpy", "scipy", "pandas", "scikit-learn", "joblib", "threadpoolctl", "optuna")
+SCIENTIFIC_HASH = "scientific_protocol_hash"
+SCHEMA_VERSION = 2
+METHODS = ("grid", "random", "bayes")
+A9_SPLIT_SHA256 = "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1"
 DIRECTION = "maximize"
-TPE_MULTIVARIATE = True
+TPE_OPTIONS = {"multivariate": True, "group": False, "n_ei_candidates": 24, "constant_liar": True}
 
 
 def canonical_json(value) -> str:
@@ -39,12 +40,24 @@ def _file_hash(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _csv_hash(path: Path) -> str:
+    # Universal newlines also normalize quoted cells containing line breaks.
+    with path.open(encoding="utf-8-sig", newline=None) as handle:
+        return protocol_hash([row for row in csv.reader(handle, strict=True) if row])
+
+
 def data_hashes() -> dict[str, str]:
     return {
-        "split_sha256": _file_hash(Path(config.SPLITS_PATH)),
-        "embedding_index_sha256": _file_hash(config.embeddings_index_path()),
+        "split_csv_sha256": _csv_hash(Path(config.SPLITS_PATH)),
+        "embedding_index_csv_sha256": _csv_hash(config.embeddings_index_path()),
         "embedding_matrix_sha256": _file_hash(config.embeddings_path()),
     }
+
+
+def data_provenance() -> dict[str, str]:
+    return {"approved_a9_split_raw_sha256": A9_SPLIT_SHA256,
+            "active_split_raw_sha256": _file_hash(Path(config.SPLITS_PATH)),
+            "embedding_index_raw_sha256": _file_hash(config.embeddings_index_path())}
 
 
 def _array_spec(values) -> dict:
@@ -55,17 +68,6 @@ def _array_spec(values) -> dict:
     return {"shape": list(array.shape), "dtype": array.dtype.str, "sha256": hashlib.sha256(array).hexdigest()}
 
 
-def _estimator_spec(value):
-    if isinstance(value, BaseEstimator):
-        return {
-            "class": f"{type(value).__module__}.{type(value).__qualname__}",
-            "params": {name: _estimator_spec(param) for name, param in value.get_params(deep=False).items()},
-        }
-    if isinstance(value, (list, tuple)):
-        return [_estimator_spec(item) for item in value]
-    return value
-
-
 def method_seeds(method: str) -> list[int]:
     return [config.SEED] if method == "grid" else list(config.SEEDS)
 
@@ -74,58 +76,73 @@ def n_startup(n_trials: int) -> int:
     return min(10, max(3, n_trials // 3))
 
 
-def make_manifest(X, y, groups) -> dict:
-    """Dosya içerikleriyle birlikte run()'a verilen sıralı train girdisini de bağlar."""
-    source = Path(__file__).resolve().parent
-    payload = {
-        "schema_version": 1,
-        "data": {"backbone": config.BACKBONE, "search_split": "train", **data_hashes()},
-        "fit_input": {"X": _array_spec(X), "y": _array_spec(y), "groups": _array_spec(groups)},
-        "classes": {"order": config.CLASSES, "label_ids": config.CLASS_TO_ID},
-        "seed_policy": {
-            "model": config.SEED,
-            "search": {method: method_seeds(method) for method in ("grid", "random", "bayes")},
+def _model_protocol(name: str) -> dict:
+    points = grid_points(name)
+    return {
+        "pipeline": {
+            "scaler": models.SCALER_DEFAULTS,
+            **({"pca": models.PCA_DEFAULTS} if name == "hgb" else {}),
+            "classifier_defaults": models.model_defaults(name),
         },
+        # Suggestion order matters even when canonical JSON sorts object keys.
+        "space": [{"name": param, "type": type(dist).__name__, **asdict(dist)}
+                  for param, dist in SPACE[name].items()],
+        "grid_levels": GRID[name],
+        "grid_points": points,
+        "trials_per_seed": {method: len(points) for method in METHODS},
+    }
+
+
+def make_manifest(X, y, groups) -> dict:
+    """Şema sürümünü, bilimsel davranış değiştiğinde protokol tanımıyla birlikte güncelleyin."""
+    model_specs = {name: _model_protocol(name) for name in MODEL_NAMES}
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "data": {"backbone": config.BACKBONE, "search_split": "train", **data_hashes()},
+        # Etiket ve grup kimliklerinin platforma bağlı tamsayı genişliği bilimsel kimlik değildir.
+        "fit_input": {"X": _array_spec(X), **{
+            key: {"shape": list(np.shape(values)), "sha256": protocol_hash(np.asarray(values).tolist())}
+            for key, values in (("y", y), ("groups", groups))
+        }},
+        "classes": {"order": config.CLASSES, "label_ids": config.CLASS_TO_ID},
+        "seed_policy": {"model": config.SEED, "search": {method: method_seeds(method) for method in METHODS}},
         "cv": {
             "outer": {"splitter": "StratifiedGroupKFold", "n_splits": N_SPLITS, "shuffle": True,
                       "seed": config.SEED, "groups": "group_id"},
-            "svm_inner": {"splitter": "StratifiedGroupKFold", "n_splits": SVM_CALIBRATION_SPLITS,
-                          "shuffle": True, "seed": SVM_CALIBRATION_SEED, "groups": "group_id",
-                          "scope": "outer_train", "method": "sigmoid", "ensemble": False},
+            "svm_inner": {"splitter": "StratifiedGroupKFold", "n_splits": models.SVM_CALIBRATION_SPLITS,
+                          "shuffle": True, "seed": models.SVM_CALIBRATION_SEED, "groups": "group_id",
+                          "scope": "outer_train", "method": models.SVM_CALIBRATION_METHOD,
+                          "ensemble": models.SVM_CALIBRATION_ENSEMBLE, "scale_inside_inner_fit": True},
         },
+        "grid_design": {"full": "cartesian", "partial": "balanced_level_permutations",
+                        "partial_counts": FRACTIONAL_GRID_COUNTS, "seed": GRID_DESIGN_SEED, "rng": "PCG64"},
         "optimization": {
-            "metric": OPTIMIZATION_METRIC, "direction": DIRECTION,
-            "random_sampler": "numpy.default_rng",
-            "bayes_sampler": {"name": "Optuna.TPESampler", "multivariate": TPE_MULTIVARIATE,
+            "metric": OPTIMIZATION_METRIC, "direction": DIRECTION, "reported_metrics": METRIC_NAMES,
+            "prediction": "predict_proba_argmax", "fold_reduction": "unweighted_mean_and_population_std",
+            "random_sampler": {"rng": "PCG64", "log_int": "round(exp(U(log(low-0.5), log(high+0.5))))"},
+            "bayes_sampler": {"name": "Optuna.TPESampler", **TPE_OPTIONS,
+                              "prior_weight": 1.0, "consider_prior": True, "consider_magic_clip": True,
+                              "consider_endpoints": False, "gamma": "Optuna adaptive default",
+                              "weights": "Optuna default_weights", "constraints": None, "pruning": False,
                               "resume_seed": "SeedSequence([search_seed, previous_trial_count]).uint32[0]",
-                              "n_startup_trials": {m: n_startup(budget(m)) for m in MODEL_NAMES}},
+                              "n_startup_trials": {name: n_startup(len(spec["grid_points"]))
+                                                   for name, spec in model_specs.items()}},
+            "budgets": {method: len(method_seeds(method)) * sum(len(spec["grid_points"])
+                                                              for spec in model_specs.values())
+                        for method in METHODS},
         },
-        "threads": {"estimator_jobs": MODEL_N_JOBS, "native": NATIVE_THREADS},
-        "models": {
-            name: {
-                "defaults": _estimator_spec(build_model(name, n_jobs=MODEL_N_JOBS)),
-                "space": {param: {"type": type(dist).__name__, **asdict(dist)} for param, dist in SPACE[name].items()},
-                "grid_levels": GRID[name], "grid_points": grid_points(name), "trials_per_seed": budget(name),
-            }
-            for name in MODEL_NAMES
-        },
-        "code_sha256": {name: hashlib.sha256((source / name).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-                        for name in SOURCE_FILES},
-        "dependencies": {"python": platform.python_version(), "implementation": platform.python_implementation(),
-                         **{name: version(name) for name in DEPENDENCIES}},
+        "models": model_specs,
     }
-    # Normalize tuples and other JSON-compatible sequence representations before comparison.
     payload = json.loads(canonical_json(payload))
-    return {"protocol_hash": protocol_hash(payload), "protocol": payload}
+    return {SCIENTIFIC_HASH: protocol_hash(payload), "protocol": payload}
 
 
 def read_manifest(path: Path) -> dict:
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(manifest["protocol"], dict) or manifest["protocol_hash"] != protocol_hash(manifest["protocol"]):
-            raise ValueError("SHA256 uyuşmuyor")
-        if not isinstance(manifest.get("runs", []), list):
-            raise ValueError("Koşu istekleri listesi geçersiz")
-    except (OSError, KeyError, TypeError, ValueError) as exc:
+        payload = manifest["protocol"]
+        if payload.get("schema_version") != SCHEMA_VERSION or manifest[SCIENTIFIC_HASH] != protocol_hash(payload):
+            raise ValueError("Bilimsel protokol şeması veya SHA256 uyuşmuyor")
+    except (AttributeError, OSError, KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"{path}: protokol manifesti okunamadı veya geçersiz. {exc}") from exc
     return manifest

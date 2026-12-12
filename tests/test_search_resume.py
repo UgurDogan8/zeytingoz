@@ -1,6 +1,5 @@
 import csv
 import json
-import shutil
 
 import numpy as np
 import optuna
@@ -12,7 +11,7 @@ from optuna.trial import TrialState
 from zeytingoz import config, models, search
 from zeytingoz.search_spaces import GRID
 from conftest import fake_search_scores
-from zeytingoz.protocol import MANIFEST_NAME, make_manifest, read_manifest
+from zeytingoz.protocol import MANIFEST_NAME, SCIENTIFIC_HASH, make_manifest, read_manifest
 
 
 class Interrupted(Exception):
@@ -55,19 +54,6 @@ def rewrite_cell(path, column, value):
         writer.writerows(rows)
 
 
-def test_manifest_is_canonical_and_independent_of_paths(tmp_path, monkeypatch, dataset):
-    manifest = make_manifest(*dataset)
-    assert manifest == make_manifest(*dataset)
-    relocated = tmp_path / "different_checkout" / "copied_split.csv"
-    relocated.parent.mkdir()
-    shutil.copyfile(config.SPLITS_PATH, relocated)
-    monkeypatch.setattr(config, "SPLITS_PATH", relocated)
-    monkeypatch.chdir(tmp_path)
-    assert manifest == make_manifest(*dataset)
-    relocated.write_bytes(relocated.read_bytes() + b"\n")
-    assert manifest["protocol_hash"] != make_manifest(*dataset)["protocol_hash"]
-
-
 @pytest.mark.parametrize("change", ["index", "matrix", "groups", "model", "seeds", "cv", "grid"])
 def test_rejects_changed_protocol_without_touching_results(change, tmp_path, monkeypatch, dataset, objective):
     run("grid", tmp_path, dataset, count=1)
@@ -76,7 +62,8 @@ def test_rejects_changed_protocol_without_touching_results(change, tmp_path, mon
     if change in ("index", "matrix"):
         attribute = "embeddings_index_path" if change == "index" else "embeddings_path"
         copy = tmp_path / "copy"
-        copy.write_bytes(getattr(config, attribute)().read_bytes() + b"\n")
+        content = getattr(config, attribute)().read_bytes()
+        copy.write_bytes(content.replace(b",healthy,0,", b",healthy,1,", 1) if change == "index" else content + b"\n")
         monkeypatch.setattr(config, attribute, lambda: copy)
     elif change == "groups":
         X, y, groups = dataset
@@ -109,8 +96,8 @@ def test_rejects_legacy_results_and_bad_csv_hash(tmp_path, dataset, objective):
     with pytest.raises(ValueError, match="CSV şeması"):
         run("grid", tmp_path, dataset)
     path.write_bytes(current)
-    rewrite_cell(path, "protocol_hash", "different")
-    with pytest.raises(ValueError, match="satırının protocol_hash"):
+    rewrite_cell(path, SCIENTIFIC_HASH, "different")
+    with pytest.raises(ValueError, match="satırının scientific_protocol_hash"):
         run("grid", tmp_path, dataset)
     assert len(objective) == 1
 
@@ -131,7 +118,7 @@ def test_deterministic_resume_equals_uninterrupted_and_does_not_duplicate(method
     pd.testing.assert_frame_equal(a, b)
     whole_manifest = read_manifest(uninterrupted / MANIFEST_NAME)
     resumed_manifest = read_manifest(resumed / MANIFEST_NAME)
-    assert whole_manifest["protocol_hash"] == resumed_manifest["protocol_hash"]
+    assert whole_manifest[SCIENTIFIC_HASH] == resumed_manifest[SCIENTIFIC_HASH]
     assert [r["target_trials"] for r in resumed_manifest["runs"]] == [1, 4, 4]
     rewrite_cell(resumed / f"{method}_results.csv", "params", a.loc[1, "params"])
     with pytest.raises(ValueError, match="parametreler beklenen sırayla"):
@@ -164,13 +151,12 @@ def test_existing_duplicate_and_second_writer_fail_closed(tmp_path, dataset, obj
 
 @pytest.mark.parametrize("identity", [None, "different"])
 def test_bayes_study_hash_is_checked(tmp_path, dataset, objective, identity):
-    run("grid", tmp_path, dataset, count=1)
-    study = optuna.create_study(study_name="logreg_seed42", storage=search.storage_url(tmp_path / "optuna.db"))
-    if identity is not None:
-        study.set_user_attr("protocol_hash", identity)
-    with pytest.raises(ValueError, match="Optuna .* protocol_hash"):
+    run("bayes", tmp_path, dataset, count=1)
+    study = get_study(tmp_path)
+    study.set_user_attr(SCIENTIFIC_HASH, identity)
+    with pytest.raises(ValueError, match="Optuna .* scientific_protocol_hash"):
         run("bayes", tmp_path, dataset)
-    assert not study.trials and len(objective) == 1
+    assert len(study.trials) == len(objective) == 1
 
 
 def test_bayes_complete_db_trial_restores_missing_csv_without_refit(tmp_path, dataset, objective, monkeypatch):
@@ -184,15 +170,17 @@ def test_bayes_complete_db_trial_restores_missing_csv_without_refit(tmp_path, da
             run("bayes", tmp_path, dataset, count=1)
     assert search._write_results is write
     study = get_study(tmp_path)
-    identity = read_manifest(tmp_path / MANIFEST_NAME)["protocol_hash"]
-    assert study.user_attrs["protocol_hash"] == identity
+    identity = read_manifest(tmp_path / MANIFEST_NAME)[SCIENTIFIC_HASH]
+    assert study.user_attrs[SCIENTIFIC_HASH] == identity
     assert study.trials[0].state == TrialState.COMPLETE
+    assert study.trials[0].user_attrs["resumed"] is False
     assert not (tmp_path / "bayes_results.csv").exists()
     run("bayes", tmp_path, dataset, count=1)
     rewrite_cell(tmp_path / "bayes_results.csv", "wall_seconds", "NaN")
     run("bayes", tmp_path, dataset, count=1)
     df = pd.read_csv(tmp_path / "bayes_results.csv")
-    assert len(objective) == len(df) == 1 and df.loc[0, "protocol_hash"] == identity
+    assert len(objective) == len(df) == 1 and df.loc[0, SCIENTIFIC_HASH] == identity
+    assert not df.loc[0, "resumed"]
     rewrite_cell(tmp_path / "bayes_results.csv", "wall_seconds", "12.0")
     with pytest.raises(ValueError, match="CSV ve Optuna trial .* uyuşmuyor"):
         run("bayes", tmp_path, dataset, count=1)
@@ -232,3 +220,28 @@ def test_bayes_startup_does_not_restart_first_proposal_on_resume(tmp_path, datas
     run("bayes", tmp_path, dataset, count=2)
     trials = get_study(tmp_path).trials
     assert len(trials) == 2 and trials[0].params != trials[1].params
+    run("bayes", tmp_path, dataset, count=3)
+    trials = get_study(tmp_path).trials
+    assert [trial.user_attrs["resumed"] for trial in trials] == [False, True, True]
+    assert len({trial.user_attrs["sampler_seed"] for trial in trials}) == 3
+    assert pd.read_csv(tmp_path / "bayes_results.csv")["resumed"].tolist() == [False, True, True]
+
+
+def test_bayes_recovers_resumed_row_with_original_environment(tmp_path, dataset, objective, monkeypatch):
+    run("bayes", tmp_path, dataset, count=1)
+    with monkeypatch.context() as patch:
+        patch.setattr("zeytingoz.environment.platform.python_version", lambda: "3.99.0")
+
+        def interrupt(*args):
+            raise Interrupted
+
+        patch.setattr(search, "_write_results", interrupt)
+        with pytest.raises(Interrupted):
+            run("bayes", tmp_path, dataset, count=2)
+
+    run("bayes", tmp_path, dataset, count=2)
+    df = pd.read_csv(tmp_path / "bayes_results.csv")
+    assert len(objective) == len(df) == 2
+    assert df["resumed"].tolist() == [False, True]
+    assert df["environment_hash"].nunique() == 2
+    assert df.loc[1, "environment_hash"] == get_study(tmp_path).trials[1].user_attrs["result_row"]["environment_hash"]

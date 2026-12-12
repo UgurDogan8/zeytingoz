@@ -37,7 +37,7 @@ def fake_search_results(tmp_path_factory, evaluation_split_file):
         X, y, index = data.load_split("train")
         for method in search.METHODS:
             for seed in method_seeds(method):
-                search.run(method, "logreg", seed, X, y, index["group_id"].to_numpy(), out_dir=base, max_trials=2)
+                search.run(method, "logreg", seed, X, y, index["group_id"].to_numpy(), out_dir=base / method, max_trials=2)
     return base
 
 
@@ -71,11 +71,11 @@ def test_check_passes_on_complete_results(post, smoke_results):
 
 
 def test_check_names_missing_method_model_seed_and_runs_nothing(post, smoke_results):
-    rnd = pd.read_csv(smoke_results / "random_results.csv")
+    rnd = pd.read_csv(smoke_results / "random" / "random_results.csv")
     rnd = rnd[~((rnd["seed"] == 44) & (rnd["trial"] == 1))]
-    rnd.to_csv(smoke_results / "random_results.csv", index=False)
-    optuna.delete_study(study_name="logreg_seed46", storage=f"sqlite:///{(smoke_results / 'optuna.db').as_posix()}")
-    (smoke_results / "grid_results.csv").unlink()
+    rnd.to_csv(smoke_results / "random" / "random_results.csv", index=False)
+    optuna.delete_study(study_name="logreg_seed46", storage=f"sqlite:///{(smoke_results / 'bayes' / 'optuna.db').as_posix()}")
+    (smoke_results / "grid" / "grid_results.csv").unlink()
 
     missing, _ = post.check_results(smoke_results, ["logreg"], max_trials=2)
     text = "\n".join(missing)

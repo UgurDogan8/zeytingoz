@@ -9,7 +9,6 @@ from zeytingoz.analysis import (
     best_params,
     best_so_far,
     grid_note,
-    load_search_results,
     run_sequences,
     summary_table,
 )
@@ -28,28 +27,6 @@ def _rows():
             rows.append({"method": "random", "model": "logreg", "seed": seed, "trial": trial, "f1_macro_mean": f1,
                          "params": json.dumps({"C": 0.5 + trial}), "fit_seconds": 2.0, "wall_seconds": 1.0})
     return pd.DataFrame(rows)
-
-
-def test_load_search_results_empty_and_concat(tmp_path):
-    assert load_search_results(tmp_path).empty
-    df = _rows()
-    df[df.method == "grid"].to_csv(tmp_path / "grid_results.csv", index=False)
-    df[df.method == "random"].to_csv(tmp_path / "random_results.csv", index=False)
-    (tmp_path / "notlar.csv").write_text("x\n1\n")  # *_results.csv olmayan dosya alınmaz
-    assert len(load_search_results(tmp_path)) == len(df)
-
-
-def test_hashed_results_flow_into_reports_and_different_protocols_cannot_mix(tmp_path):
-    df = _rows().assign(protocol_hash="a" * 64)
-    df[df.method == "grid"].to_csv(tmp_path / "grid_results.csv", index=False)
-    random_csv = tmp_path / "random_results.csv"
-    df[df.method == "random"].to_csv(random_csv, index=False)
-    loaded = load_search_results(tmp_path)
-    assert set(loaded["protocol_hash"]) == {"a" * 64}
-    pd.testing.assert_frame_equal(summary_table(loaded), summary_table(df))
-    df[df.method == "random"].assign(protocol_hash="b" * 64).to_csv(random_csv, index=False)
-    with pytest.raises(ValueError, match="protocol_hash"):
-        load_search_results(tmp_path)
 
 
 def test_grid_without_permutation_follows_fixed_order():

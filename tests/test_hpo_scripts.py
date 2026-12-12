@@ -16,7 +16,7 @@ def test_dev_split_refuses_to_write_real_results(dev_split):
 def test_smoke_bayes_search_then_optuna_figures(dev_split, tmp_path):
     out = load_script("run_search").main(["--method", "bayes", "--models", "logreg", "--max-trials", "2",
                                           "--seeds", "42", "43"])
-    assert out == config.RESULTS_DIR / "smoke"  # geçici bölmede varsayılan klasör
+    assert out == config.RESULTS_DIR / "smoke" / "bayes"  # geçici bölmede varsayılan klasör
     df = pd.read_csv(out / "bayes_results.csv")
     assert len(df) == 4 and set(df["seed"]) == {42, 43}
     assert (out / "optuna.db").exists()

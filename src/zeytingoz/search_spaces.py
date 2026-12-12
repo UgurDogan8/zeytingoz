@@ -119,9 +119,9 @@ def grid_points(model: str) -> list[dict]:
 
     # Her seviyeyi eşit (veya en fazla bir farkla) kullan, sütunları bağımsız eşleştir.
     # İndekslerle çalış: kalıp kategorilerin Python tiplerini korur (None, int, str).
-    rng = np.random.default_rng(GRID_DESIGN_SEED)
+    rng = np.random.Generator(np.random.PCG64(GRID_DESIGN_SEED))
     size = FRACTIONAL_GRID_COUNTS[model]
-    columns = [rng.permutation(np.resize(np.arange(len(levels)), size)) for levels in grid.values()]
+    columns = [rng.permutation(np.resize(np.arange(len(levels), dtype=np.int64), size)) for levels in grid.values()]
     combinations = list(zip(*columns))
     if len(set(combinations)) != size:
         raise ValueError(f"{model}: kısmi Grid tasarımında tekrar eden nokta var.")

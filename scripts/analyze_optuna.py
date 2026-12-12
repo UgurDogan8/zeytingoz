@@ -7,12 +7,12 @@
 tek seed'in 12–24 denemesi önem tahmini için azdır.
 
 Çalışma adları search.py'deki gibi "<model>_seed<seed>".
-Varsayılan veri: results/optuna.db -> results/figures/optuna/.
-Geçici bölmede (ZEYTINGOZ_SPLITS_PATH): results/smoke/optuna.db -> results/smoke/figures/optuna/.
+Varsayılan veri: results/hpo/bayes/optuna.db -> results/figures/optuna/.
+Geçici bölmede (ZEYTINGOZ_SPLITS_PATH): results/smoke/bayes/optuna.db -> results/smoke/figures/optuna/.
 
 Kullanım:
     python scripts/analyze_optuna.py
-    python scripts/analyze_optuna.py --db results/smoke/optuna.db --models logreg knn
+    python scripts/analyze_optuna.py --db results/smoke/bayes/optuna.db --models logreg knn
 """
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ import optuna
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
+from zeytingoz.analysis import inspect_search_results  # noqa: E402
+from zeytingoz.search import readonly_storage, results_root  # noqa: E402
 from zeytingoz.models import MODEL_LABELS  # noqa: E402
 from zeytingoz.plotting import SERIES_COLORS, TEXT, TEXT_2, save, style_axes  # noqa: E402
 from zeytingoz.utils import get_logger  # noqa: E402
@@ -41,7 +43,7 @@ STUDY_NAME = re.compile(r"^(?P<model>[a-z]+)_seed(?P<seed>\d+)$")
 TARGET = "Macro-F1 (5 katlı CV)"
 
 
-def studies_by_model(storage: str) -> dict[str, list[optuna.Study]]:
+def studies_by_model(storage: optuna.storages.RDBStorage) -> dict[str, list[optuna.Study]]:
     out: dict[str, list[optuna.Study]] = defaultdict(list)
     for name in sorted(optuna.get_all_study_names(storage)):
         m = STUDY_NAME.match(name)
@@ -124,8 +126,8 @@ def main(argv: list[str] | None = None) -> list[Path]:
     args = parser.parse_args(argv)
 
     dev = config.using_dev_split()
-    base = config.RESULTS_DIR / "smoke" if dev else config.RESULTS_DIR
-    db = args.db or base / "optuna.db"
+    base = results_root() if dev else config.RESULTS_DIR
+    db = args.db or results_root() / "bayes" / "optuna.db"
     out_dir = args.out_dir or base / "figures" / "optuna"
     if not db.exists():
         sys.exit(f"{db} yok. Önce Bayes araması: python scripts/run_search.py --method bayes")
@@ -133,16 +135,25 @@ def main(argv: list[str] | None = None) -> list[Path]:
 
     warnings.filterwarnings("ignore", category=optuna.exceptions.ExperimentalWarning)
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-    by_model = studies_by_model(f"sqlite:///{db.resolve().as_posix()}")
-    models = args.models or list(by_model)
-    missing = [m for m in models if m not in by_model]
-    if missing:
-        sys.exit(f"{db} içinde şu modellerin çalışması yok: {missing}. Var olanlar: {list(by_model)}")
-
+    try:
+        verified = inspect_search_results({"bayes": db.parent}, bayes_db=db)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    for warning in verified.warnings:
+        log.warning(warning)
+    if verified.issues:
+        sys.exit("\n".join(verified.issues))
     paths = []
-    for model in models:
-        paths += plot_model(model, by_model[model], out_dir, note)
-        plt.close("all")
+    with readonly_storage(db) as storage:
+        by_model = studies_by_model(storage)
+        models = args.models or list(by_model)
+        missing = [model for model in models if model not in by_model]
+        if missing:
+            sys.exit(f"{db} içinde şu modellerin çalışması yok: {missing}. Var olanlar: {list(by_model)}")
+
+        for model in models:
+            paths += plot_model(model, by_model[model], out_dir, note)
+            plt.close("all")
     log.info(f"{len(paths)} grafik yazıldı: {out_dir}")
     return paths
 

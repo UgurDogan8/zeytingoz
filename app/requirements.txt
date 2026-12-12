@@ -17,3 +17,5 @@ pillow==13.0.0
 scikit-learn==1.9.1
 streamlit==1.68.0
 requests==2.34.2
+optuna==5.1.0
+filelock==4.3.3

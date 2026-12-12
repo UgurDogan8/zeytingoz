@@ -1,11 +1,12 @@
 """Holdout script'i: tek kullanım koruması, kuru çalıştırma ve çıktılar (geçici bölme, geçici klasör)."""
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import load_script
-from zeytingoz import config
+from conftest import fake_search_scores, load_script
+from zeytingoz import config, search
 from zeytingoz.data import load_split
 
 ARGS = ["--model", "logreg", "--params", '{"C": 0.01}', "--no-bundle"]
@@ -71,16 +72,15 @@ def test_from_results_refused_on_real_split(holdout, tmp_path, monkeypatch):
         holdout.main(["--from-results", "--no-bundle"])
 
 
-def test_from_results_picks_best_on_dev_split(holdout, dev_split, tmp_path, capsys):
+def test_from_results_picks_best_on_dev_split(holdout, dev_split, tmp_path, monkeypatch, capsys):
     results = tmp_path / "smoke"
-    results.mkdir()
-    pd.DataFrame([
-        {"method": "grid", "model": "logreg", "seed": 42, "trial": 0, "params": '{"C": 0.001}', "f1_macro_mean": 0.90},
-        {"method": "grid", "model": "knn", "seed": 42, "trial": 0, "params": '{"n_neighbors": 7}', "f1_macro_mean": 0.95},
-    ]).to_csv(results / "grid_results.csv", index=False)
+    monkeypatch.setattr(search, "evaluate", lambda model, *a, **k: fake_search_scores(0.95 if model == "knn" else 0.9))
+    y = np.repeat([0, 1, 2], 30)
+    search.run_batch("grid", ["logreg", "knn"], [42], np.zeros((len(y), 3)), y, np.arange(len(y)) // 2,
+                     out_dir=results / "grid", max_trials=1)
     holdout.main(["--from-results", "--results-dir", str(results), "--dry-run"])
     out = capsys.readouterr().out
-    assert "(knn)" in out and "'n_neighbors': 7" in out  # en yüksek f1_macro_mean satırı
+    assert "(knn)" in out and "'n_neighbors': 1" in out
 
 
 def test_requires_model_or_from_results(holdout, dev_split):
