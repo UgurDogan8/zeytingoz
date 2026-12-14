@@ -1,0 +1,417 @@
+{
+  "source": "https://github.com/sinanuguz/CNN_olive_dataset",
+  "source_commit": "9cfb701f9ea23ef5338ff077827ea773c2ce3d5b",
+  "archive_sha256": {
+    "Train1.rar": "607224e6b7ca9a0b24f2dfb990ac3675cfed2c72ee85c3480aa0916a2f806bce",
+    "Train2.rar": "a8d01b463b0c033271e9af60b0ac2e76f1ec9681303711d37503169aeccaa200",
+    "test.rar": "ec683420b4dc4b37a5e87e61ca609b1bcc96aa1891bf3495478639e64940f08e",
+    "train3.rar": "cb48d13e637e71e8650dea0f93518c6b559c3bd03395043bfd86c2ec3361598d",
+    "train4.rar": "ef4a51d76947f5a9a48def4467379a1a8aa5796662ac6651d1c21043a00b4890"
+  },
+  "image_path_count": 3400,
+  "unique_md5_count": 3306,
+  "duplicate_extra_files": 94,
+  "duplicate_md5_groups": 84,
+  "cross_original_train_test_md5": 24,
+  "conflicting_labels_for_same_md5": [],
+  "archive_folder_counts": {
+    "Train1": 830,
+    "train4": 777,
+    "Train2": 690,
+    "test": 680,
+    "train3": 423
+  },
+  "original_label_counts": {
+    "peacock_spot": 1460,
+    "healthy": 1050,
+    "aculus_olearius": 890
+  },
+  "unique_label_counts": {
+    "peacock_spot": 1458,
+    "healthy": 972,
+    "aculus_olearius": 876
+  },
+  "image_modes": {
+    "RGB": 3400
+  },
+  "image_formats": {
+    "JPEG": 3400
+  },
+  "other_files": [],
+  "empty_images": [],
+  "unlabeled_images": [],
+  "unreadable_images": [],
+  "decode_warnings": [],
+  "raw_to_manifest": {
+    "expected_rows": 3400,
+    "observed_rows": 3400,
+    "matched_paths": 3400,
+    "missing_paths": [],
+    "unexpected_paths": [],
+    "mismatched_paths_by_field": {
+      "md5": [],
+      "label": [],
+      "label_id": [],
+      "orig_split": [],
+      "n_copies": [],
+      "is_primary": []
+    }
+  },
+  "raw_primary_to_embedding_index": {
+    "expected_rows": 3306,
+    "observed_rows": 3306,
+    "matched_paths": 3306,
+    "missing_paths": [],
+    "unexpected_paths": [],
+    "mismatched_paths_by_field": {
+      "md5": [],
+      "label": [],
+      "label_id": []
+    }
+  },
+  "manifest_primary_to_embedding_index": {
+    "expected_rows": 3306,
+    "observed_rows": 3306,
+    "matched_paths": 3306,
+    "missing_paths": [],
+    "unexpected_paths": [],
+    "mismatched_paths_by_field": {
+      "md5": [],
+      "label": [],
+      "label_id": []
+    }
+  },
+  "embedding": {
+    "shape": [
+      3306,
+      1280
+    ],
+    "dtype": "float32",
+    "all_finite": true
+  },
+  "versions": {
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit_learn": "1.9.1",
+    "pillow": "13.0.0"
+  },
+  "candidate": {
+    "sha256": "312f8dcd6d00f90c4fdf9677bb067ae64c5fbea3e6cd006253bafa22bd80248d",
+    "repeat_sha256": "312f8dcd6d00f90c4fdf9677bb067ae64c5fbea3e6cd006253bafa22bd80248d",
+    "membership_join": {
+      "both": 3306,
+      "left_only": 0,
+      "right_only": 0
+    },
+    "split_counts": {
+      "train": 2313,
+      "test": 497,
+      "val": 496
+    },
+    "md5_overlap": 0,
+    "group_overlap": 0,
+    "split_by_class": {
+      "test": {
+        "peacock_spot": 219,
+        "healthy": 146,
+        "aculus_olearius": 132
+      },
+      "train": {
+        "peacock_spot": 1020,
+        "healthy": 681,
+        "aculus_olearius": 612
+      },
+      "val": {
+        "peacock_spot": 219,
+        "healthy": 145,
+        "aculus_olearius": 132
+      }
+    }
+  },
+  "a7": {
+    "n": 3306,
+    "standard_scaler": "all index rows, data quality audit only",
+    "seed": 42,
+    "contamination": 0.01,
+    "lof_n_neighbors": 20,
+    "isolation_forest_count": 34,
+    "lof_count": 34,
+    "union": 56,
+    "intersection": 12,
+    "isolation_forest_score": "decision_function; flag if score < 0",
+    "lof_score": "negative_outlier_factor_; flag if score < offset_",
+    "lof_offset": -1.695822834968567,
+    "both_by_class": {
+      "peacock_spot": 7,
+      "aculus_olearius": 3,
+      "healthy": 2
+    }
+  },
+  "mixed_groups": {
+    "mixed_group_ids": [
+      1402,
+      1405
+    ],
+    "pairs": [
+      {
+        "group_id": 1402,
+        "left_md5": "b67980f6fc7e8d57ed12aa53a42c485c",
+        "right_md5": "6fb665c4b0f680294e8325a4f07a76cf",
+        "cosine_similarity": 0.9734010268264598,
+        "threshold": 0.95
+      },
+      {
+        "group_id": 1405,
+        "left_md5": "10ba22c6eb5a3ba9260db258ed4527ec",
+        "right_md5": "045402a56409a609b5c368b615b73ec2",
+        "cosine_similarity": 0.9632999053514278,
+        "threshold": 0.95
+      }
+    ],
+    "raw_rows": [
+      {
+        "md5": "b67980f6fc7e8d57ed12aa53a42c485c",
+        "path": "test/test/Healthy/IMG_20190729_173201.jpg",
+        "label": "healthy",
+        "label_id": 0,
+        "group_id": 1402,
+        "raw_label": "healthy",
+        "is_primary": true,
+        "peer_md5": "6fb665c4b0f680294e8325a4f07a76cf",
+        "cosine_similarity": 0.9734010268264598
+      },
+      {
+        "md5": "6fb665c4b0f680294e8325a4f07a76cf",
+        "path": "train3/train3/IMG_20190729_173159.jpg",
+        "label": "peacock_spot",
+        "label_id": 2,
+        "group_id": 1402,
+        "raw_label": "peacock_spot",
+        "is_primary": true,
+        "peer_md5": "b67980f6fc7e8d57ed12aa53a42c485c",
+        "cosine_similarity": 0.9734010268264598
+      },
+      {
+        "md5": "10ba22c6eb5a3ba9260db258ed4527ec",
+        "path": "test/test/Healthy/IMG_20190729_173508.jpg",
+        "label": "healthy",
+        "label_id": 0,
+        "group_id": 1405,
+        "raw_label": "healthy",
+        "is_primary": true,
+        "peer_md5": "045402a56409a609b5c368b615b73ec2",
+        "cosine_similarity": 0.9632999053514278
+      },
+      {
+        "md5": "045402a56409a609b5c368b615b73ec2",
+        "path": "train3/train3/IMG_20190729_173505.jpg",
+        "label": "peacock_spot",
+        "label_id": 2,
+        "group_id": 1405,
+        "raw_label": "peacock_spot",
+        "is_primary": true,
+        "peer_md5": "10ba22c6eb5a3ba9260db258ed4527ec",
+        "cosine_similarity": 0.9632999053514278
+      }
+    ]
+  },
+  "a6": {
+    "n": 3306,
+    "metrics": {
+      "width": {
+        "min": 800.0,
+        "median": 800.0,
+        "max": 800.0,
+        "q1": 800.0,
+        "q3": 800.0,
+        "iqr": 0.0,
+        "lower": 800.0,
+        "upper": 800.0,
+        "below": 0,
+        "above": 0,
+        "flagged": 0,
+        "class_medians": {
+          "aculus_olearius": 800.0,
+          "healthy": 800.0,
+          "peacock_spot": 800.0
+        }
+      },
+      "height": {
+        "min": 600.0,
+        "median": 600.0,
+        "max": 600.0,
+        "q1": 600.0,
+        "q3": 600.0,
+        "iqr": 0.0,
+        "lower": 600.0,
+        "upper": 600.0,
+        "below": 0,
+        "above": 0,
+        "flagged": 0,
+        "class_medians": {
+          "aculus_olearius": 600.0,
+          "healthy": 600.0,
+          "peacock_spot": 600.0
+        }
+      },
+      "pixel_count": {
+        "min": 480000.0,
+        "median": 480000.0,
+        "max": 480000.0,
+        "q1": 480000.0,
+        "q3": 480000.0,
+        "iqr": 0.0,
+        "lower": 480000.0,
+        "upper": 480000.0,
+        "below": 0,
+        "above": 0,
+        "flagged": 0,
+        "class_medians": {
+          "aculus_olearius": 480000.0,
+          "healthy": 480000.0,
+          "peacock_spot": 480000.0
+        }
+      },
+      "brightness": {
+        "min": 127.2258529663086,
+        "median": 181.80714416503906,
+        "max": 216.7464599609375,
+        "q1": 173.94124603271484,
+        "q3": 187.43385696411133,
+        "iqr": 13.492610931396484,
+        "lower": 153.70232963562012,
+        "upper": 207.67277336120605,
+        "below": 251,
+        "above": 28,
+        "flagged": 279,
+        "class_medians": {
+          "aculus_olearius": 184.371826171875,
+          "healthy": 181.76119995117188,
+          "peacock_spot": 180.705322265625
+        }
+      },
+      "contrast": {
+        "min": 12.37220287322998,
+        "median": 37.313621520996094,
+        "max": 75.49140167236328,
+        "q1": 29.518832683563232,
+        "q3": 44.444499015808105,
+        "iqr": 14.925666332244873,
+        "lower": 7.130333185195923,
+        "upper": 66.83299851417542,
+        "below": 0,
+        "above": 10,
+        "flagged": 10,
+        "class_medians": {
+          "aculus_olearius": 42.66828918457031,
+          "healthy": 38.48973083496094,
+          "peacock_spot": 32.9947509765625
+        }
+      },
+      "sharpness": {
+        "min": 116.7975845336914,
+        "median": 315.4165954589844,
+        "max": 1998.84375,
+        "q1": 254.94086456298828,
+        "q3": 446.08885955810547,
+        "iqr": 191.1479949951172,
+        "lower": -31.7811279296875,
+        "upper": 732.8108520507812,
+        "below": 0,
+        "above": 308,
+        "flagged": 308,
+        "class_medians": {
+          "aculus_olearius": 438.6893615722656,
+          "healthy": 306.40423583984375,
+          "peacock_spot": 281.708740234375
+        }
+      }
+    },
+    "any_iqr_flag": 579,
+    "extremes": {
+      "darkest": [
+        {
+          "path": "train3/train3/DSC_1471.JPG",
+          "md5": "81366ce27662e968a452a5bd4eac742e",
+          "value": 127.2258529663086
+        },
+        {
+          "path": "test/test/aculus_olearius/a245.jpg",
+          "md5": "90f0155cf5644e76d7e3c9802ac07199",
+          "value": 129.9823455810547
+        },
+        {
+          "path": "Train1/Healthy/B-172.JPG",
+          "md5": "1b964955457fcaf70dee5921d9a80b7f",
+          "value": 132.59051513671875
+        },
+        {
+          "path": "Train1/Healthy/B-188.JPG",
+          "md5": "6e3b968524e966491a10d592e4865ccf",
+          "value": 135.324462890625
+        },
+        {
+          "path": "train3/train3/IMG_20190211_191749.jpg",
+          "md5": "c800241cc3dcd7c52bb8df16347ccc22",
+          "value": 136.35935974121094
+        }
+      ],
+      "brightest": [
+        {
+          "path": "Train1/Healthy/B-143.JPG",
+          "md5": "827f6fbdc67f628a22c40970313d329c",
+          "value": 216.7464599609375
+        },
+        {
+          "path": "Train1/Healthy/B-152.JPG",
+          "md5": "55195688ea2493c73ebf7d00c933190c",
+          "value": 215.00216674804688
+        },
+        {
+          "path": "Train2/aculus_olearius/613.jpg",
+          "md5": "b3eb185e0dbb8f0522179e36a5a9e8cc",
+          "value": 214.76564025878906
+        },
+        {
+          "path": "Train2/aculus_olearius/656.jpg",
+          "md5": "54dbf4973bc77790545bc7634e7594ce",
+          "value": 213.73757934570312
+        },
+        {
+          "path": "test/test/aculus_olearius/A12.JPG",
+          "md5": "a72b955476e1532506f2fd78577912bd",
+          "value": 213.7333526611328
+        }
+      ],
+      "blurriest": [
+        {
+          "path": "train3/train3/DSC_1471.JPG",
+          "md5": "81366ce27662e968a452a5bd4eac742e",
+          "value": 116.7975845336914
+        },
+        {
+          "path": "Train1/Healthy/B-172.JPG",
+          "md5": "1b964955457fcaf70dee5921d9a80b7f",
+          "value": 120.00569915771484
+        },
+        {
+          "path": "train3/train3/A283.jpg",
+          "md5": "c395aa7f7ed38a5f844094336b0d073a",
+          "value": 128.24256896972656
+        },
+        {
+          "path": "train3/train3/DSC_1470.JPG",
+          "md5": "171db97cb67b144726edb4e01a53690b",
+          "value": 129.28713989257812
+        },
+        {
+          "path": "Train1/Healthy/B-106.JPG",
+          "md5": "d10362dc1e20207322f244adf2803a55",
+          "value": 130.5070343017578
+        }
+      ]
+    }
+  },
+  "review_pending": 73
+}

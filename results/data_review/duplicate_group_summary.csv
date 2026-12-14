@@ -1,0 +1,4 @@
+stage,cosine_threshold,total_groups,multi_image_groups,grouped_images,largest_group
+g01_automatic,0.95,3035,240,511,4
+g09a_threshold_check,0.92,2749,366,923,87
+g04_candidate,0.95,3034,241,513,4
