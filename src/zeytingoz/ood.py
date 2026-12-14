@@ -173,43 +173,57 @@ def threshold_report(
     }
 
 
-def _normalize_name(name: str) -> str:
-    # Türkçe büyük harfler: "BİTKİ".lower() noktalı i üretir, önce elle çevir.
-    return name.replace("İ", "i").replace("I", "ı").lower()
+# Değerlendirme alt kümeleri dosya adı önekinden (data/ood/SOURCES.md). Sıra = rapordaki sıra.
+OOD_SUBSETS = {
+    "telefon_": "Telefon (oda içi)",
+    "bitki_": "Başka bitki yaprağı",
+    "nesne_": "Nesne / sahne",
+}
+OTHER_SUBSET = "Diğer"
+TOTAL_ROW = "Toplam"
+INFO_PERCENTILE = 95.0  # yalnızca bilgi: eşik val'in 95. persentilinde olsaydı
 
 
-def is_plant_file(name: str) -> bool:
-    """Değerlendirmede "başka bitki yaprağı" alt kümesi: dosya adında "bitki" geçenler."""
-    return "bitki" in _normalize_name(name)
+def ood_subset(name: str) -> str:
+    """Dosya adı (alt klasörlü olabilir) -> alt küme etiketi."""
+    base = Path(name).name.lower()
+    return next((label for prefix, label in OOD_SUBSETS.items() if base.startswith(prefix)), OTHER_SUBSET)
 
 
-def evaluate(val_scores: np.ndarray, ood_scores: np.ndarray, ood_names: list[str], threshold: float) -> pd.DataFrame:
-    """Her OOD alt kümesi için AUROC, eşikte yakalama oranı ve ID yanlış red oranı.
+def _rates(val_scores: np.ndarray, scores: np.ndarray, threshold: float) -> dict:
+    return {"capture": float(np.mean(scores > threshold)) if len(scores) else np.nan,
+            "false_reject": float(np.mean(val_scores > threshold))}
 
-    Pozitif sınıf = OOD. Yanlış red oranı aynı val skorlarıyla hesaplanır (tüm satırlarda aynı);
-    eşik de val'den seçildiği için bu oran iyimserdir (~%1, tanım gereği).
+
+def evaluate(val_scores: np.ndarray, ood_scores: np.ndarray, subsets: list[str], threshold: float,
+             info_percentile: float = INFO_PERCENTILE) -> pd.DataFrame:
+    """Her alt küme ve toplam için AUROC (val ID'ye karşı, pozitif = OOD) ve eşikte oranlar.
+
+    *_p{info_percentile} sütunları yalnızca bilgi içindir: eşik val'in o persentilinde olsaydı.
+    Yanlış red oranı aynı val skorlarıyla ölçülür (tüm satırlarda aynı); eşik de val'den
+    seçildiği için seçili eşikteki oran tanım gereği ~%1'dir (iyimser). OOD seti eşik
+    seçiminde KULLANILMAZ.
     """
     val_scores = np.asarray(val_scores, dtype=float)
     ood_scores = np.asarray(ood_scores, dtype=float)
-    plant = np.array([is_plant_file(n) for n in ood_names], dtype=bool)
-    subsets = {"Tüm OOD": np.ones(len(ood_scores), dtype=bool),
-               "Başka bitki yaprağı": plant,
-               "Bitki dışı": ~plant}
+    subsets = np.asarray(subsets)
+    info_threshold = float(np.percentile(val_scores, info_percentile))
+    tag = f"p{info_percentile:g}"
+    order = [s for s in [*OOD_SUBSETS.values(), OTHER_SUBSET] if (subsets == s).any()]
     rows = []
-    false_reject = float(np.mean(val_scores > threshold))
-    for name, mask in subsets.items():
+    for name, mask in [*((s, subsets == s) for s in order), (TOTAL_ROW, np.ones(len(ood_scores), bool))]:
         scores = ood_scores[mask]
-        if len(scores) == 0:
-            rows.append({"subset": name, "n_ood": 0, "auroc": np.nan, "ood_capture_rate": np.nan,
-                         "id_false_reject_rate": false_reject, "ood_score_median": np.nan})
-            continue
+        chosen, info = _rates(val_scores, scores, threshold), _rates(val_scores, scores, info_threshold)
         y = np.r_[np.zeros(len(val_scores)), np.ones(len(scores))]
         rows.append({
             "subset": name,
             "n_ood": int(len(scores)),
-            "auroc": float(roc_auc_score(y, np.r_[val_scores, scores])),
-            "ood_capture_rate": float(np.mean(scores > threshold)),
-            "id_false_reject_rate": false_reject,
-            "ood_score_median": float(np.median(scores)),
+            "auroc": float(roc_auc_score(y, np.r_[val_scores, scores])) if len(scores) else np.nan,
+            "capture_rate": chosen["capture"],
+            "id_false_reject_rate": chosen["false_reject"],
+            f"capture_rate_{tag}": info["capture"],
+            f"id_false_reject_rate_{tag}": info["false_reject"],
+            "ood_score_median": float(np.median(scores)) if len(scores) else np.nan,
         })
-    return pd.DataFrame(rows).assign(n_id=len(val_scores), threshold=threshold)
+    return pd.DataFrame(rows).assign(n_id=len(val_scores), threshold=threshold,
+                                     **{f"threshold_{tag}": info_threshold})

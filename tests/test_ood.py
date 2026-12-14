@@ -151,41 +151,68 @@ def test_calibrate_script_never_requests_test_split(monkeypatch, tmp_path):
     assert report["val_false_reject_rate"] <= 0.011
 
 
-def test_plant_subset_names():
-    assert ood.is_plant_file("bitki_limon.jpg") and ood.is_plant_file("Diger/BİTKİ-02.png")
-    assert not ood.is_plant_file("kedi.jpg")
+def test_ood_subset_from_filename_prefix():
+    assert ood.ood_subset("bitki_01_Apple.jpg") == "Başka bitki yaprağı"
+    assert ood.ood_subset("alt/telefon_02.jpg") == "Telefon (oda içi)"
+    assert ood.ood_subset("NESNE_ski_coins.png") == "Nesne / sahne"
+    assert ood.ood_subset("kedi.jpg") == ood.OTHER_SUBSET
 
 
 def test_evaluate_rows_and_metrics():
-    val = np.array([0.1, 0.12, 0.15, 0.2, 0.35])
-    oods = np.array([0.8, 0.9, 0.25, 0.5])
-    names = ["kedi.jpg", "masa.jpg", "bitki_incir.jpg", "bitki_limon.jpg"]
-    table = ood.evaluate(val, oods, names, threshold=0.3).set_index("subset")
-    assert list(table.index) == ["Tüm OOD", "Başka bitki yaprağı", "Bitki dışı"]
-    assert table.loc["Tüm OOD", "ood_capture_rate"] == pytest.approx(0.75)
-    assert table.loc["Başka bitki yaprağı", "ood_capture_rate"] == pytest.approx(0.5)
-    assert table.loc["Bitki dışı", "auroc"] == pytest.approx(1.0)
-    assert np.allclose(table["id_false_reject_rate"], 0.2)
-    assert table.loc["Başka bitki yaprağı", "n_ood"] == 2
+    val = np.arange(1, 21) / 100.0  # 0,01 ... 0,20; %95 persentil 0,1905
+    oods = np.array([0.8, 0.9, 0.25, 0.5, 0.19])
+    subsets = ["Nesne / sahne", "Telefon (oda içi)", "Başka bitki yaprağı", "Başka bitki yaprağı",
+               "Başka bitki yaprağı"]
+    table = ood.evaluate(val, oods, subsets, threshold=0.3).set_index("subset")
+    assert list(table.index) == ["Telefon (oda içi)", "Başka bitki yaprağı", "Nesne / sahne", "Toplam"]
+    assert table.loc["Toplam", "n_ood"] == 5 and table.loc["Başka bitki yaprağı", "n_ood"] == 3
+    assert table.loc["Toplam", "capture_rate"] == pytest.approx(3 / 5)
+    assert table.loc["Başka bitki yaprağı", "capture_rate"] == pytest.approx(1 / 3)
+    assert table.loc["Nesne / sahne", "auroc"] == pytest.approx(1.0)
+    assert np.allclose(table["id_false_reject_rate"], 0.0)
+    # yalnızca bilgi: eşik val'in 95. persentilinde olsaydı
+    assert table["threshold_p95"].iloc[0] == pytest.approx(np.percentile(val, 95))
+    assert np.allclose(table["id_false_reject_rate_p95"], 0.05)
+    assert table.loc["Başka bitki yaprağı", "capture_rate_p95"] == pytest.approx(2 / 3)
+    assert (table["threshold"] == 0.3).all()
 
 
-def test_evaluate_script_end_to_end(monkeypatch, tmp_path, jpeg_bytes):
+def test_wood_table_counts_predicted_classes():
+    script = load_script("evaluate_ood")
+    preds = pd.DataFrame({
+        "file": ["telefon_02.jpg", "telefon_03.jpg", "telefon_04.jpg", "bitki_01.jpg"],
+        "subset": ["Telefon (oda içi)"] * 3 + ["Başka bitki yaprağı"],
+        "pred_label": ["healthy", "peacock_spot", "healthy", "healthy"],
+        "confidence": [0.9, 0.7, 0.8, 0.6], "is_ood": [True, True, False, True],
+    })
+    wood = script.wood_table(preds, ["telefon_02", "telefon_03"]).set_index("group")
+    assert wood.loc["Ahşap yüzey", "n"] == 2 and wood.loc["Ahşap yüzey", "n_healthy"] == 1
+    assert wood.loc["Ahşap yüzey", "share_healthy"] == pytest.approx(0.5)
+    assert wood.loc["Diğer telefon", "n"] == 1  # bitki_ telefon grubuna girmez
+    assert wood.loc["Ahşap yüzey", "mean_confidence"] == pytest.approx(0.8)
+
+
+def test_evaluate_script_end_to_end(make_bundle, monkeypatch, tmp_path, jpeg_bytes):
     ood_dir = tmp_path / "ood"
     ood_dir.mkdir()
-    for name in ["kedi.jpg", "bitki_limon.jpg", "bozuk.jpg"]:
-        (ood_dir / name).write_bytes(jpeg_bytes if name != "bozuk.jpg" else b"jpeg degil")
-    script = load_script("evaluate_ood")
-    # Ağırlık indirmemek için omurga yerine sabit embedding'ler: OOD'lar ters yönde, net ayrılır.
-    with data.forbid_splits("test"):
-        X_va, _, _ = data.load_split("val")
-    monkeypatch.setattr(script, "embed_files",
-                        lambda paths: (-X_va[:len(paths) - 1], [p for p in paths if p.name != "bozuk.jpg"]))
+    (ood_dir / "SOURCES.md").write_text("kaynaklar", encoding="utf-8")
+    for name in ["telefon_02.jpg", "telefon_07.jpg", "bitki_01.jpg", "nesne_kedi.jpg"]:
+        (ood_dir / name).write_bytes(jpeg_bytes)
+    (ood_dir / "nesne_bozuk.jpg").write_bytes(b"jpeg degil")
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
-    table = script.main(["--ood-dir", str(ood_dir)]).set_index("subset")
-    assert table.loc["Tüm OOD", "n_ood"] == 2 and table.loc["Başka bitki yaprağı", "n_ood"] == 1
-    assert table.loc["Tüm OOD", "ood_capture_rate"] == 1.0
+    # Gerçek eşik dosyası ve referans; omurga rastgele (ağ yok), bu yüzden yalnızca akış ve biçim sınanır.
+    out = load_script("evaluate_ood").main(["--ood-dir", str(ood_dir), "--model", str(make_bundle("logreg")),
+                                            "--wood", "telefon_02"])
+    table = out["eval"].set_index("subset")
+    assert list(table.index) == ["Telefon (oda içi)", "Başka bitki yaprağı", "Nesne / sahne", "Toplam"]
+    assert table.loc["Toplam", "n_ood"] == 4  # bozuk dosya atlandı, SOURCES.md görüntü değil
+    preds = pd.read_csv(tmp_path / "results" / "ood_predictions.csv")
+    assert {"file", "subset", "ood_score", "is_ood", "is_ood_p95", "pred_label", "confidence", "model"} <= set(preds)
+    assert set(preds["pred_label"]) <= set(config.CLASSES)
+    assert out["wood"].set_index("group").loc["Ahşap yüzey", "n"] == 1
     assert (tmp_path / "results" / "figures" / "ood_scores.png").exists()
     assert (tmp_path / "results" / "ood" / "ood_eval.csv").exists()
+    assert (tmp_path / "results" / "ood" / "ood_wood.csv").exists()
 
 
 def test_evaluate_script_exits_on_empty_dir(tmp_path):

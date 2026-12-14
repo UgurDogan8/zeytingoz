@@ -282,9 +282,12 @@ Sınıflandırıcı kapalı kümedir: yaprak olmayan bir fotoğrafı da üç sı
 python scripts/calibrate_ood.py     # app/ood_threshold.json (eşik, k, persentil, referans sayısı, tarih, sha256)
 python scripts/evaluate_ood.py      # data/ood/ (git dışı) + val: AUROC, yakalama ve yanlış red oranları
 ```
-`evaluate_ood.py` sonuçları `results/ood/ood_eval.csv`'ye, skor histogramını
-`results/figures/ood_scores.png`'ye yazar; dosya adında "bitki" geçen görüntüler
-"başka bitki yaprağı" satırında ayrıca raporlanır. Embedding dosyası ya da train bölmesi
+`evaluate_ood.py` alt kümeleri dosya adı önekinden ayırır (`telefon_`, `bitki_`, `nesne_`;
+kaynaklar `data/ood/SOURCES.md`) ve şunları yazar: `results/ood/ood_eval.csv` (AUROC, eşikte
+yakalama ve yanlış red; val %95 persentili yalnızca bilgi sütunu), `results/ood_predictions.csv`
+(görüntü başına skor, karar, sınıflandırıcı tahmini), `results/ood/ood_wood.csv` (ahşap yüzey
+fotoğraflarında tahmin dağılımı) ve `results/figures/ood_scores.png`. OOD seti eşik seçiminde
+kullanılmaz. Embedding dosyası ya da train bölmesi
 değişirse uygulama eski eşiği kullanmaz, açılışta hata verir: eşiği yeniden hesaplayın.
 
 ## Metrikler
