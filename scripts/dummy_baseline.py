@@ -20,7 +20,6 @@ import argparse
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -28,25 +27,12 @@ from zeytingoz import config  # noqa: E402
 from zeytingoz.data import forbid_splits, load_split  # noqa: E402
 from zeytingoz.metrics import METRIC_NAMES  # noqa: E402
 from zeytingoz.objective import N_SPLITS, cv_folds, evaluate  # noqa: E402
+from zeytingoz.objective import summarize_runs as summarize_seeds  # noqa: E402
 from zeytingoz.utils import get_logger  # noqa: E402
 
 log = get_logger()
 STRATEGIES = {"most_frequent": [config.SEED], "stratified": list(config.SEEDS)}
 SUMMARY_SEED = "özet"
-
-
-def summarize_seeds(rows: list[dict]) -> dict:
-    """Seed satırlarını tek satırda toplar: ortalamaların ortalaması, havuzlanmış kat std'si."""
-    out = {}
-    for name in METRIC_NAMES:
-        means = np.array([r[f"{name}_mean"] for r in rows])
-        stds = np.array([r[f"{name}_std"] for r in rows])
-        out[f"{name}_mean"] = float(means.mean())
-        # Eşit kat sayısında havuzlanmış (popülasyon) std: sqrt(kat içi varyans ortalaması + seed'ler arası varyans)
-        out[f"{name}_std"] = float(np.sqrt(np.mean(stds ** 2) + np.var(means)))
-    out["fit_seconds"] = float(sum(r["fit_seconds"] for r in rows))
-    out["wall_seconds"] = float(sum(r["wall_seconds"] for r in rows))
-    return out
 
 
 def main(argv: list[str] | None = None) -> pd.DataFrame:

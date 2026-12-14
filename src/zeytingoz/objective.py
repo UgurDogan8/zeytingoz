@@ -87,6 +87,23 @@ def evaluate(
     return out
 
 
+def summarize_runs(rows: list[dict]) -> dict:
+    """Aynı yapılandırmanın birkaç seed'li koşusunu tek satırda toplar.
+
+    Ortalama = seed ortalamalarının ortalaması. Std = tüm katların havuzlanmış (popülasyon) std'si:
+    sqrt(kat içi varyans ortalaması + seed'ler arası varyans); her seed'de kat sayısı eşit olmalı.
+    """
+    out = {}
+    for name in METRIC_NAMES:
+        means = np.array([r[f"{name}_mean"] for r in rows])
+        stds = np.array([r[f"{name}_std"] for r in rows])
+        out[f"{name}_mean"] = float(means.mean())
+        out[f"{name}_std"] = float(np.sqrt(np.mean(stds ** 2) + np.var(means)))
+    out["fit_seconds"] = float(sum(r["fit_seconds"] for r in rows))
+    out["wall_seconds"] = float(sum(r["wall_seconds"] for r in rows))
+    return out
+
+
 def make_row(method: str, model_name: str, seed: int, trial: int, params: dict, scores: dict,
              scientific_protocol_hash: str, environment_hash: str, resumed: bool = False) -> dict:
     """Arama sonuç CSV'lerinin ortak satır formatı."""
