@@ -1,0 +1,1 @@
+photo_id,relative_path,leaf_id,tree_id,captured_at,capture_condition,lighting,capture_notes,primary_photo,olive_leaf_confirmed,input_status,visual_observation,expert_status,expert_label,expert_ref,run_id,model_version,app_revision,ood_threshold,confidence_threshold,ood_score,is_ood,predicted_label,confidence,outcome,error_or_exclusion_reason
