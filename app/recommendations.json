@@ -1,0 +1,44 @@
+{
+  "healthy": {
+    "title": "Sağlıklı görünen yaprak için bakım",
+    "items": [
+      "Zeytin ağaçlarınızı hastalık ve zararlı belirtileri açısından düzenli kontrol edin.",
+      "Beslemeyi toprak ve yaprak analizi sonuçlarına göre planlayın.",
+      "Ağaçları uygun şekilde budayın ve bahçedeki bitki artıklarını temizleyin.",
+      "Sağlıklı tahmini, ağacın hastalıksız olduğunu garanti etmez.",
+      "Model yalnızca üç sınıfı tanır. Tek yaprak fotoğrafı ağacın genel sağlığını değerlendirmek için yetersizdir."
+    ],
+    "sources": [
+      "[S1 — TAGEM, Zeytin Entegre Mücadele Teknik Talimatı, bölüm 5 (s. 11)](https://www.tarimorman.gov.tr/TAGEM/Belgeler/Entegre/Zeytin%20Entegre%20M%C3%BCcadele%20Teknik%20Talimat%C4%B1.pdf#page=11)",
+      "[S3 — Muğla İl Tarım ve Orman Müdürlüğü, Zeytin Kalitesi İçin Yapılması Gereken Bitki Sağlığı Uygulamaları](https://mugla.tarimorman.gov.tr/Duyuru/194/Zeytin-Kalitesi-Icin-Yapilmasi-Gereken-Bitki-Sagligi-Uygulamalari)"
+    ]
+  },
+  "aculus_olearius": {
+    "title": "Zeytin pasakarı (Aculus olearius)",
+    "items": [
+      "*Aculus olearius* zeytinde zarar yapan bir akar türüdür. Yapraklarda kıvrılma, renk değişimi ve şekil bozukluğu görülebilir.",
+      "Yeni çıkan yaprakları ve çiçek tomurcuklarını düzenli kontrol edin.",
+      "Bahçeyi bakımlı tutun ve bahçe içinde ve çevresinde toz oluşumunu azaltın.",
+      "Kesin teşhis ve mücadele kararı için ziraat mühendisine danışın.",
+      "Model yalnızca üç sınıfı tanır. Tek yaprak fotoğrafı ağacın genel sağlığını değerlendirmek için yetersizdir."
+    ],
+    "sources": [
+      "[S1 — TAGEM, Zeytin Entegre Mücadele Teknik Talimatı, bölüm 7.1.8 (s. 38–40)](https://www.tarimorman.gov.tr/TAGEM/Belgeler/Entegre/Zeytin%20Entegre%20M%C3%BCcadele%20Teknik%20Talimat%C4%B1.pdf#page=38)"
+    ]
+  },
+  "peacock_spot": {
+    "title": "Zeytin halkalı leke hastalığı",
+    "items": [
+      "Halkalı leke mantar kaynaklı bir hastalıktır. Halka biçimli yaprak lekelerine ve yaprak dökülmesine yol açabilir.",
+      "Nemli koşullarda hastalık riski artabilir.",
+      "Uygun budamayla ağaç içinin hava almasını sağlayın ve dökülen lekeli yaprakları toplayın.",
+      "Mücadele kararı için ziraat mühendisine danışın.",
+      "Model yalnızca üç sınıfı tanır. Tek yaprak fotoğrafı ağacın genel sağlığını değerlendirmek için yetersizdir."
+    ],
+    "sources": [
+      "[S1 — TAGEM, Zeytin Entegre Mücadele Teknik Talimatı, bölüm 6.2 (s. 21–22)](https://www.tarimorman.gov.tr/TAGEM/Belgeler/Entegre/Zeytin%20Entegre%20M%C3%BCcadele%20Teknik%20Talimat%C4%B1.pdf#page=21)",
+      "[S2 — Karaman İl Tarım ve Orman Müdürlüğü, Zeytin Halkalı Leke Hastalığı](https://karaman.tarimorman.gov.tr/Sayfalar/Detay.aspx?TermId=6ea54f96-9b54-4f88-9a79-b0e146368f4a&TermSetId=d1a3e794-788e-49af-9c8c-32790bad3f64&TermStoreId=368e785b-af33-487d-a98d-c11d5495130b&UrlSuffix=520%2FZeytin-Halkali-Leke-Hastaligi)",
+      "[S3 — Muğla İl Tarım ve Orman Müdürlüğü, Zeytin Kalitesi İçin Yapılması Gereken Bitki Sağlığı Uygulamaları](https://mugla.tarimorman.gov.tr/Duyuru/194/Zeytin-Kalitesi-Icin-Yapilmasi-Gereken-Bitki-Sagligi-Uygulamalari)"
+    ]
+  }
+}
