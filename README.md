@@ -205,6 +205,9 @@ Remove-Item Env:ZEYTINGOZ_SPLITS_PATH                  # gerçek bölmeye dön
    konfigürasyonu seçer (val seçimde kullanılmaz). Tabloda sınıf bazlı duyarlılık / özgüllük,
    eğitim süresi ve CPU'da görüntü başına uçtan uca çıkarım süresi de var:
    `results/model_selection/val_comparison.{csv,md}`.
+   Aynı adaylar için `scripts/analyze_candidates.py` val olasılıklarıyla kalibrasyonu (ECE, Brier,
+   log-loss, güvenilirlik diyagramı, kapsama–doğruluk; eşik seçilmez) ve yalnızca train'de gruplu
+   5 katla öğrenme eğrilerini (`forbid_splits("val", "test")`) üretir.
 3. Testte **yalnızca seçilen TEK model** değerlendirilir. Dondurulmuş model seçildiyse
    `--model/--params` (ve kalibrasyon yöntemi), fine-tune seçildiyse train+val ile yeniden
    eğitilmiş ağırlıklarla `--finetuned`. İki yol da aynı tek kullanım korumasına ve aynı log'a

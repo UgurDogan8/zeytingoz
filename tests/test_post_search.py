@@ -198,3 +198,45 @@ def test_compare_max_trials_refused_on_real_split(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SPLITS_PATH", config.DEFAULT_SPLITS_PATH)
     with pytest.raises(SystemExit, match="yalnızca geçici bölmede"):
         cmp.main(["--best-of", "logreg", "--max-trials", "2"])
+
+
+@pytest.fixture
+def smoke_comparison(smoke_results):
+    load_script("compare_on_val").main(["--best-of", "logreg", "--max-trials", "2", "--no-finetune",
+                                        "--timing-images", "0"])
+    return config.output_dir("model_selection") / "val_comparison.csv"
+
+
+def test_analyze_candidates_outputs_and_split_guards(smoke_comparison, monkeypatch):
+    calls = []
+    real_load_split = data.load_split
+
+    def spy(split, *a, **k):
+        calls.append((split, frozenset(data._FORBIDDEN_SPLITS)))
+        return real_load_split(split, *a, **k)
+
+    monkeypatch.setattr(data, "load_split", spy)
+    script = load_script("analyze_candidates")  # load_split'i casustan alır
+    out = script.main(["--models", "logreg", "--max-trials", "2", "--n-jobs", "1"])
+
+    assert {s for s, _ in calls} == {"train", "val"}  # test hiç istenmez
+    assert all("test" in banned for _, banned in calls)
+    assert {"val", "test"} <= calls[-1][1]  # öğrenme eğrisi: yalnızca train, val de yasak
+    cal = pd.read_csv(out["calibration_csv"])
+    assert list(cal["model"]) == ["logreg"] and cal[["ece", "brier", "log_loss"]].notna().all().all()
+    assert 0 <= cal["ece"].iloc[0] <= 1
+    cov = pd.read_csv(out["coverage_csv"])
+    assert cov["coverage"].is_monotonic_decreasing and cov["coverage"].iloc[0] == 1.0
+    lc = pd.read_csv(out["learning_csv"])
+    assert list(lc["train_fraction"]) == [0.1, 0.25, 0.5, 0.75, 1.0] and lc["n_train"].is_monotonic_increasing
+    assert (lc["n_folds"] == 5).all()
+    for key in ("calibration_png", "coverage_png", "learning_png"):
+        assert out[key].exists()
+
+
+def test_analyze_candidates_refuses_config_not_in_val_comparison(smoke_comparison):
+    table = pd.read_csv(smoke_comparison)
+    table.loc[0, "params"] = '{"C": 123.0}'
+    table.to_csv(smoke_comparison, index=False)
+    with pytest.raises(SystemExit, match="aynı değil"):
+        load_script("analyze_candidates").main(["--models", "logreg", "--max-trials", "2", "--parts", "calibration"])
