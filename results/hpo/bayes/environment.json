@@ -1,0 +1,108 @@
+{
+  "02336933f4013b28fa5864d88704be37c40bc77ccf188ed831e4232b71afab54": {
+    "code_sha256": {
+      "scripts/analyze_optuna.py": "b94bc339b9b3d9d2f587a3230113f7f627cf0cb7bf3a6f50e94eb7de6e19b9da",
+      "scripts/post_search.py": "e174d6eb73f340f20304dfdb0659c9546fae236642ff849a472f400c8b068f44",
+      "scripts/run_search.py": "6eaa547ac6d6b46bd7cca310881d22160133dc036002277ead283f28c28a90e0",
+      "src/zeytingoz/analysis.py": "b7ec984a6f9e780aa7b48a2d31627a47c4a01e5ffdee3d12a73a40b9da810624",
+      "src/zeytingoz/config.py": "1c6ba1be9be3a0efa6c93daa82b8d12f969951f86c22561712f5ef785ce43628",
+      "src/zeytingoz/data.py": "dca6afab0930a5e9b1e37dffe85889b3db3eae2a62ded2b140229b14514fb57c",
+      "src/zeytingoz/metrics.py": "cd38323feb6d01f451f5eb51055e267caeb15f006512aee88c081feb00247a71",
+      "src/zeytingoz/models.py": "bc2c9d541f2400fb6ebd18d11d73f576028a53226b6228a061a786c9e064b4a9",
+      "src/zeytingoz/objective.py": "c81608c2a9bbe5c424358a88a9c345b14f74220f6d664c06befbeb844827b03a",
+      "src/zeytingoz/protocol.py": "0475fb7286a3809cdffeae12caaa52dd4fb2ba045793a293942cccd5f88fd60b",
+      "src/zeytingoz/search.py": "c56277ed5592ee0d051e994a21af1fe91f73d4f6300a93eaf79cbd037d1b0927",
+      "src/zeytingoz/search_spaces.py": "efbf61fbb1bd2ab1b1a177966c060e8ddf23ec08c55ce055422b8a711140dc6e"
+    },
+    "git": {
+      "commit": "21b83e3de75ab5bb79af02304ec55e71d1436877",
+      "dirty": false
+    },
+    "hardware": {
+      "cpu": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+      "logical_cpus": 16,
+      "ram_bytes": 16388005888
+    },
+    "packages": {
+      "alembic": "1.20.1",
+      "cloudpickle": "3.1.3",
+      "colorama": "0.4.6",
+      "colorlog": "6.12.0",
+      "contourpy": "1.4.0",
+      "cycler": "0.12.1",
+      "filelock": "4.3.3",
+      "fonttools": "4.69.1",
+      "joblib": "1.6.0",
+      "kiwisolver": "1.5.1",
+      "mako": "1.4.3",
+      "markupsafe": "3.0.4",
+      "matplotlib": "3.11.2",
+      "narwhals": "2.30.0",
+      "numpy": "2.5.5",
+      "optuna": "5.1.0",
+      "packaging": "26.4",
+      "pandas": "3.1.2",
+      "pillow": "13.0.0",
+      "pyparsing": "3.3.3",
+      "python-dateutil": "4.0.0",
+      "pyyaml": "6.0.4",
+      "scikit-learn": "1.9.1",
+      "scipy": "1.18.1",
+      "sqlalchemy": "2.1.10",
+      "threadpoolctl": "3.8.0",
+      "tqdm": "4.70.1",
+      "typing-extensions": "4.16.0",
+      "tzdata": "2026.6"
+    },
+    "platform": {
+      "description": "Windows-11-10.0.26300-SP0",
+      "machine": "AMD64",
+      "release": "11",
+      "system": "Windows"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.0"
+    },
+    "sqlite": "3.42.0",
+    "threads": {
+      "environment": {
+        "BLIS_NUM_THREADS": null,
+        "MKL_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": null,
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1",
+        "VECLIB_MAXIMUM_THREADS": null
+      },
+      "estimator_jobs": 1,
+      "n_jobs": 2,
+      "native_libraries": [
+        {
+          "architecture": "Haswell",
+          "internal_api": "openblas",
+          "num_threads": 1,
+          "prefix": "libscipy_openblas",
+          "threading_layer": "pthreads",
+          "version": "0.3.31.dev"
+        },
+        {
+          "architecture": "Haswell",
+          "internal_api": "openblas",
+          "num_threads": 1,
+          "prefix": "libscipy_openblas",
+          "threading_layer": "pthreads",
+          "version": "0.3.34.237.2"
+        },
+        {
+          "architecture": null,
+          "internal_api": "openmp",
+          "num_threads": 1,
+          "prefix": "vcomp",
+          "threading_layer": null,
+          "version": null
+        }
+      ],
+      "native_limit": 1
+    }
+  }
+}
