@@ -420,7 +420,14 @@ Remove-Item Env:GITHUB_TOKEN
 ```bash
 python -m pytest -q                      # birim testleri
 python scripts/visualize_embeddings.py   # PCA ve t-SNE grafikleri -> results/figures/
+python scripts/sample_grid.py            # her sınıftan 8 train görüntüsü -> results/figures/sample_grid.png
+python scripts/dummy_baseline.py         # dummy baseline -> results/baseline/dummy_results.csv
 ```
+
+**Dummy baseline:** `most_frequent` ve `stratified` (seed 42–46), HPO ile aynı 5 gruplu katta
+(`objective.evaluate` + `cv_folds`), yalnızca train. Her model bu skorları aşmalı. `stratified`
+sabit seed'le her katta aynı rastgele diziyi ürettiği için kat std'si küçük görünür; asıl
+belirsizlik seed'ler arasındadır (özet satırındaki std ikisini birlikte içerir).
 
 Ön işleme adımlarının ayrıntısı ve arka plan kısayolu bulgusu: `docs/on_isleme.md`.
 
