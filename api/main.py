@@ -5,14 +5,18 @@
     # Swagger arayüzü: http://127.0.0.1:8000/docs
 
 Model paketi ZEYTINGOZ_MODEL ortam değişkeninden (yerel yol veya URL) okunur;
-verilmezse models/dev_logreg.joblib kullanılır. Model uygulama açılırken bir kez yüklenir.
+verilmezse models/dev_logreg.joblib kullanılır. Model ve OOD referans indeksi (train
+embedding'leri + app/ood_threshold.json) uygulama açılırken bir kez kurulur.
+
+Yanıttaki is_ood = True ise görüntü zeytin yaprağına benzemiyor (dağılım dışı): label ve
+probabilities yine döner ama istemci bunları teşhis olarak GÖSTERMEMELİ.
 
 Hata kodları (POST /predict):
     400  boş dosya
     413  dosya çok büyük (MAX_UPLOAD_BYTES) veya çözünürlüğü aşırı yüksek
     415  içerik türü görüntü değil (image/* bekleniyor)
     422  görüntü bozuk / okunamıyor (veya "file" alanı eksik)
-    503  model yüklenemedi
+    503  model veya OOD referans indeksi yüklenemedi
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ from pydantic import BaseModel, Field
 
 from zeytingoz import config
 from zeytingoz.inference import Predictor, default_model_source
+from zeytingoz.ood import OODDetector
 
 log = logging.getLogger("uvicorn.error")
 
@@ -40,6 +45,14 @@ class Prediction(BaseModel):
         examples=[{"healthy": 0.93, "aculus_olearius": 0.05, "peacock_spot": 0.02}],
     )
     confidence: float = Field(description="En yüksek olasılık", examples=[0.93])
+    ood_score: float | None = Field(
+        description="Dağılım dışı skoru: en yakın 10 eğitim yaprağına ortalama kosinüs uzaklığı (düşük = yaprağa benziyor)",
+        examples=[0.17],
+    )
+    is_ood: bool | None = Field(
+        description="True ise görüntüde zeytin yaprağı algılanmadı; teşhis gösterilmemeli",
+        examples=[False],
+    )
 
 
 class Health(BaseModel):
@@ -50,12 +63,17 @@ class Health(BaseModel):
     detail: str | None = None
 
 
+def load_ood_detector() -> OODDetector:
+    return OODDetector.from_threshold_file()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.predictor, app.state.model_error = None, None
     source = default_model_source()
     try:
-        app.state.predictor = Predictor.load(source)
+        # OOD koruması olmadan teşhis vermek tam da kapatılan açık: indeks kurulamazsa model de servis dışı.
+        app.state.predictor = Predictor.load(source, ood=load_ood_detector())
         log.info(f"Model yüklendi: {source} ({app.state.predictor.model_name})")
     except Exception as exc:  # uygulama yine açılır; /health 503 döner
         app.state.model_error = f"{type(exc).__name__}: {exc}"

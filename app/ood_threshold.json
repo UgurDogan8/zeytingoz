@@ -1,0 +1,16 @@
+{
+  "threshold": 0.30764320492744446,
+  "k": 10,
+  "percentile": 99.0,
+  "n_reference": 2313,
+  "created": "2026-12-14T16:06:12",
+  "embeddings_sha256": "36e3657eaa5201a31232b32d0b4be6122e964bfdba7b394efb52d00c4eeab0b9",
+  "embeddings_file": "embeddings_efficientnet_b0.npy",
+  "reference_md5_sha256": "d2469d5e3beac5072cfdd8103112b8c72e421ce9e3bbdfb0980a9a9755ef8f52",
+  "backbone": "efficientnet_b0",
+  "score": "en yakın 10 train embedding'ine ortalama kosinüs uzaklığı (L2 normalize)",
+  "rule": "val skorlarının 99. persentili; skor > eşik ise OOD",
+  "n_val": 496,
+  "val_false_reject_rate": 0.010080645161290322,
+  "dev_split": false
+}

@@ -4,24 +4,27 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from conftest import ALWAYS_OOD, NEVER_OOD
 from zeytingoz import config
 
 
+def _client(monkeypatch, model_path, detector_factory):
+    import api.main as api_main
+
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(model_path))
+    monkeypatch.setattr(api_main, "load_ood_detector", detector_factory)
+    return TestClient(api_main.app)
+
+
 @pytest.fixture
-def client(make_bundle, monkeypatch):
-    monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
-    from api.main import app
-
-    with TestClient(app) as c:  # "with" -> lifespan çalışır, model yüklenir
-        yield c
+def client(make_bundle, make_ood_detector, monkeypatch):
+    with _client(monkeypatch, make_bundle("logreg"), lambda: make_ood_detector(NEVER_OOD)) as c:
+        yield c  # "with" -> lifespan çalışır, model ve OOD indeksi yüklenir
 
 
 @pytest.fixture
-def client_without_model(tmp_path, monkeypatch):
-    monkeypatch.setenv(config.MODEL_ENV_VAR, str(tmp_path / "yok.joblib"))
-    from api.main import app
-
-    with TestClient(app) as c:
+def client_without_model(tmp_path, make_ood_detector, monkeypatch):
+    with _client(monkeypatch, tmp_path / "yok.joblib", lambda: make_ood_detector(NEVER_OOD)) as c:
         yield c
 
 
@@ -50,7 +53,8 @@ def test_predict_ok(client, jpeg_bytes):
     r = _upload(client, jpeg_bytes)
     assert r.status_code == 200
     body = r.json()
-    assert list(body) == ["label", "label_tr", "probabilities", "confidence"]
+    assert list(body) == ["label", "label_tr", "probabilities", "confidence", "ood_score", "is_ood"]
+    assert body["is_ood"] is False and 0.0 <= body["ood_score"] <= 2.0
     assert body["label"] in config.CLASSES
     assert list(body["probabilities"]) == config.CLASSES
     assert sum(body["probabilities"].values()) == pytest.approx(1.0, abs=1e-6)
@@ -89,3 +93,25 @@ def test_too_large_file_is_413(client, jpeg_bytes, monkeypatch):
 
 def test_missing_file_field_is_422(client):
     assert client.post("/predict").status_code == 422
+
+
+def test_predict_flags_out_of_distribution(make_bundle, make_ood_detector, monkeypatch, jpeg_bytes):
+    with _client(monkeypatch, make_bundle("logreg"), lambda: make_ood_detector(ALWAYS_OOD)) as c:
+        body = _upload(c, jpeg_bytes).json()
+    assert body["is_ood"] is True and body["ood_score"] > 0.0
+    assert body["label"] in config.CLASSES  # sınıf yine döner; göstermemek istemcinin işi
+
+
+def test_ood_index_failure_makes_service_unavailable(make_bundle, monkeypatch, jpeg_bytes):
+    def broken():
+        raise FileNotFoundError("app/ood_threshold.json yok")
+
+    with _client(monkeypatch, make_bundle("logreg"), broken) as c:
+        health = c.get("/health")
+        assert health.status_code == 503 and "ood_threshold" in health.json()["detail"]
+        assert _upload(c, jpeg_bytes).status_code == 503
+
+
+def test_openapi_documents_ood_fields(client):
+    props = client.get("/openapi.json").json()["components"]["schemas"]["Prediction"]["properties"]
+    assert {"ood_score", "is_ood"} <= set(props)

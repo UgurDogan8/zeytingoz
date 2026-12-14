@@ -83,6 +83,10 @@ def load_abstain_threshold(path: Path = CALIBRATION_JSON) -> float:
 
 
 ABSTAIN_THRESHOLD = load_abstain_threshold()
+# Dağılım dışı (yaprak olmayan görüntü) eşiği: scripts/calibrate_ood.py val'den hesaplar.
+# Uygulama klasöründe durur, çünkü deploy'da (model paketinden bağımsız) okunur.
+OOD_THRESHOLD_JSON = ROOT / "app" / "ood_threshold.json"
+OOD_DIR = DATA_DIR / "ood"  # değerlendirme için yaprak olmayan fotoğraflar (git dışı)
 MAX_UPLOAD_MB = 10  # API ve Streamlit için en büyük görüntü dosyası; telefon fotoğrafları genelde 2-6 MB
 
 

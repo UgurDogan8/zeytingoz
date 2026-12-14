@@ -7,7 +7,9 @@ Model paketi tek bir `.joblib` dosyasıdır ve çalışmak için ağ gerektirmez
     params        : sınıflandırıcının hiperparametreleri
     classes       : config.CLASSES (sıra = label_id)
     pipeline      : eğitilmiş scikit-learn Pipeline (StandardScaler + ... + sınıflandırıcı)
-    backbone      : {"name", "weights_url", "state_dict"}  (EfficientNet-B0 ağırlıkları, ~20 MB)
+    backbone      : {"name", "weights_url", "state_dict", "frozen"}  (EfficientNet-B0 ağırlıkları, ~20 MB)
+                    frozen=False ise (fine-tune edilmiş omurga) OOD kontrolü için orijinal ImageNet
+                    ağırlıkları ayrıca yüklenir; eski paketlerde alan yoksa True sayılır.
     meta          : {"purpose", "trained_on", "n_samples", "created", "versions"}
 
 En iyi model belli olunca yalnızca paket dosyası değişir; kod aynı kalır.
@@ -19,7 +21,9 @@ Kullanım:
     predictor.predict("yaprak.jpg")
     # {"label": "healthy", "label_tr": "Sağlıklı",
     #  "probabilities": {"healthy": 0.93, "aculus_olearius": 0.05, "peacock_spot": 0.02},
-    #  "confidence": 0.93}
+    #  "confidence": 0.93, "ood_score": 0.21, "is_ood": False}
+    # OOD alanları için dedektör verilmeli: Predictor.load(..., ood=OODDetector.from_threshold_file()).
+    # Verilmezse ood_score ve is_ood None olur (kontrol yapılmadı).
 
 GÜVENLİK: joblib dosyası açılırken içindeki Python nesneleri çalıştırılır. Yalnızca
 kendi ürettiğimiz paketleri (kendi GitHub Release'imiz) yükleyin; URL'den yüklerken
@@ -44,9 +48,10 @@ import torch
 
 from . import config
 from .features import ImageSource, create_backbone, download_backbone_weights, embed_batch, preprocess
+from .ood import OODDetector
 
 BUNDLE_FORMAT = 1
-RESULT_KEYS = ("label", "label_tr", "probabilities", "confidence")
+RESULT_KEYS = ("label", "label_tr", "probabilities", "confidence", "ood_score", "is_ood")
 GITHUB_API = "https://api.github.com"
 _RELEASE_URL = re.compile(
     r"^https://github\.com/(?P<repo>[^/]+/[^/]+)/releases/download/(?P<tag>[^/]+)/(?P<asset>[^/]+)$"
@@ -160,6 +165,7 @@ def save_bundle(
     trained_on: str,
     n_samples: int,
     backbone_state: dict[str, torch.Tensor] | None = None,
+    backbone_frozen: bool = True,
 ) -> Path:
     """Eğitilmiş Pipeline'ı omurga ağırlıklarıyla birlikte tek dosyaya yazar."""
     classes = [int(c) for c in pipeline.classes_]
@@ -175,6 +181,7 @@ def save_bundle(
             "name": config.BACKBONE,
             "weights_url": config.BACKBONE_WEIGHTS_URL,
             "state_dict": backbone_state if backbone_state is not None else download_backbone_weights(),
+            "frozen": bool(backbone_frozen),
         },
         "meta": {
             "purpose": purpose,
@@ -198,13 +205,19 @@ def save_bundle(
 class Predictor:
     """Omurga + sınıflandırıcı. Bir kez yüklenir, her görüntü için `predict` çağrılır."""
 
-    def __init__(self, pipeline, backbone: torch.nn.Module, model_name: str, params: dict, meta: dict, source: str = ""):
+    def __init__(
+        self, pipeline, backbone: torch.nn.Module, model_name: str, params: dict, meta: dict, source: str = "",
+        *, ood: OODDetector | None = None, ood_backbone: torch.nn.Module | None = None,
+    ):
         self.pipeline = pipeline
         self.backbone = backbone
         self.model_name = model_name
         self.params = params
         self.meta = meta
         self.source = source
+        self.ood = ood
+        # OOD skoru her zaman dondurulmuş omurganın uzayında: paketin omurgası dondurulmuşsa aynısı.
+        self.ood_backbone = ood_backbone if ood_backbone is not None else backbone
 
     @classmethod
     def load(
@@ -215,11 +228,13 @@ class Predictor:
         token: str | None = None,
         cache_dir: Path | None = None,
         device: str | torch.device = "cpu",
+        ood: OODDetector | None = None,
     ) -> "Predictor":
         """Paketi yerel yoldan veya URL'den yükler. source verilmezse default_model_source().
 
         config.MODEL_RELEASE'teki adres yüklenirken sha256 oradan alınır (doğrulama her zaman açık).
         token verilmezse GITHUB_TOKEN ortam değişkenine bakılır.
+        ood verilirse her tahmine ood_score ve is_ood eklenir (dedektör paketin parçası değildir).
         """
         source = str(source or default_model_source())
         if sha256 is None and source == config.model_release_url():
@@ -245,17 +260,32 @@ class Predictor:
             raise ValueError(f"Paketteki omurga {bundle['backbone']['name']}, beklenen {config.BACKBONE}.")
 
         backbone = create_backbone(bundle["backbone"]["state_dict"], device=device)
-        return cls(bundle["pipeline"], backbone, bundle["model_name"], bundle["params"], bundle["meta"], source)
+        frozen = bundle["backbone"].get("frozen", True)
+        ood_backbone = backbone if frozen else create_backbone(download_backbone_weights(), device=device)
+        return cls(bundle["pipeline"], backbone, bundle["model_name"], bundle["params"], bundle["meta"], source,
+                   ood=ood, ood_backbone=ood_backbone)
 
     @property
     def is_dev(self) -> bool:
         return self.meta.get("purpose") == "dev"
 
+    @property
+    def backbone_frozen(self) -> bool:
+        return self.ood_backbone is self.backbone
+
     def embed(self, image: ImageSource) -> np.ndarray:
         """Görüntü -> 1280 boyutlu embedding (eğitimdekiyle aynı ön işleme)."""
         return embed_batch(self.backbone, preprocess(image).unsqueeze(0))[0]
 
-    def predict_embedding(self, embedding: np.ndarray) -> dict:
+    def check_ood(self, frozen_embedding: np.ndarray | None) -> dict:
+        """Dondurulmuş omurganın embedding'i -> {"ood_score", "is_ood"}; dedektör yoksa ikisi de None."""
+        if self.ood is None or frozen_embedding is None:
+            return {"ood_score": None, "is_ood": None}
+        return self.ood.check(frozen_embedding)
+
+    def predict_embedding(self, embedding: np.ndarray, ood_embedding: np.ndarray | None = None) -> dict:
+        """Embedding -> sonuç sözlüğü. ood_embedding dondurulmuş omurganın embedding'idir;
+        verilmezse ve paketin omurgası dondurulmuşsa `embedding`in kendisi kullanılır."""
         proba = self.pipeline.predict_proba(np.asarray(embedding, dtype=np.float32).reshape(1, -1))[0]
         by_id = {int(c): float(p) for c, p in zip(self.pipeline.classes_, proba)}
         probabilities = {cls: by_id[i] for i, cls in enumerate(config.CLASSES)}
@@ -265,14 +295,20 @@ class Predictor:
             "label_tr": config.CLASS_LABELS_TR[label],
             "probabilities": probabilities,
             "confidence": probabilities[label],
+            **self.check_ood(embedding if ood_embedding is None and self.backbone_frozen else ood_embedding),
         }
 
     def predict(self, image: ImageSource) -> dict:
-        """Görüntü (yol, bayt, dosya nesnesi veya PIL) -> {label, label_tr, probabilities, confidence}.
+        """Görüntü (yol, bayt, dosya nesnesi veya PIL) -> RESULT_KEYS sözlüğü.
 
         Görüntü açılamazsa PIL'in hatası (UnidentifiedImageError / OSError) yükselir.
         """
-        return self.predict_embedding(self.embed(image))
+        x = preprocess(image).unsqueeze(0)
+        embedding = embed_batch(self.backbone, x)[0]
+        ood_embedding = None
+        if self.ood is not None and not self.backbone_frozen:
+            ood_embedding = embed_batch(self.ood_backbone, x)[0]
+        return self.predict_embedding(embedding, ood_embedding)
 
 
 def is_uncertain(result: dict, threshold: float = config.ABSTAIN_THRESHOLD) -> bool:

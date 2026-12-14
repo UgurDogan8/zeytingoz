@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image, UnidentifiedImageError
 
+from conftest import ALWAYS_OOD, NEVER_OOD
 from zeytingoz import config
 from zeytingoz.inference import (
     RESULT_KEYS,
@@ -173,3 +174,45 @@ def test_release_url_uses_configured_sha256(fake_github, tmp_path, monkeypatch):
                                                   "sha256": "0" * 64})
     with pytest.raises(ValueError, match="sha256"):  # config'teki özet uyuşmuyor -> reddedilir
         Predictor.load(fake_github.url, token=fake_github.token, cache_dir=tmp_path)
+
+
+def test_without_detector_ood_fields_are_none(make_bundle, jpeg_bytes):
+    r = Predictor.load(make_bundle("logreg")).predict(jpeg_bytes)
+    assert r["ood_score"] is None and r["is_ood"] is None
+
+
+@pytest.mark.parametrize("threshold, expected", [(NEVER_OOD, False), (ALWAYS_OOD, True)])
+def test_predict_adds_ood_fields(make_bundle, make_ood_detector, jpeg_bytes, threshold, expected):
+    predictor = Predictor.load(make_bundle("logreg"), ood=make_ood_detector(threshold))
+    r = predictor.predict(jpeg_bytes)
+    assert_valid_result(r)
+    assert r["is_ood"] is expected and isinstance(r["ood_score"], float)
+    # dondurulmuş omurga: OOD skoru sınıflandırıcının gördüğü embedding'le hesaplanır
+    assert predictor.backbone_frozen
+    assert r["ood_score"] == pytest.approx(predictor.ood.check(predictor.embed(jpeg_bytes))["ood_score"])
+
+
+def test_finetuned_bundle_scores_ood_with_frozen_backbone(
+    make_ood_detector, toy_embeddings, backbone_state, tmp_path, jpeg_bytes, monkeypatch
+):
+    """Paketin omurgası fine-tune edilmişse OOD skoru yine orijinal (dondurulmuş) ağırlıklarla."""
+    import torch
+
+    from zeytingoz import inference
+
+    X, y = toy_embeddings
+    tuned = dict(backbone_state)
+    tuned["conv_stem.weight"] = backbone_state["conv_stem.weight"] * 1.5  # "fine-tune edilmiş" ilk katman
+    path = save_bundle(tmp_path / "ft.joblib", build_model("logreg", {"C": 0.01}).fit(X, y), "logreg", {},
+                       purpose="test", trained_on="synthetic", n_samples=len(y), backbone_state=tuned,
+                       backbone_frozen=False)
+    monkeypatch.setattr(inference, "download_backbone_weights", lambda: backbone_state)  # ağ yok
+    predictor = Predictor.load(path, ood=make_ood_detector(NEVER_OOD))
+    assert not predictor.backbone_frozen
+    frozen_sd = predictor.ood_backbone.state_dict()
+    assert all(torch.equal(frozen_sd[k], backbone_state[k]) for k in backbone_state if not k.startswith("classifier"))
+
+    r = predictor.predict(jpeg_bytes)
+    frozen_emb = inference.embed_batch(predictor.ood_backbone, inference.preprocess(jpeg_bytes).unsqueeze(0))[0]
+    assert r["ood_score"] == pytest.approx(predictor.ood.check(frozen_emb)["ood_score"])
+    assert r["ood_score"] != pytest.approx(predictor.ood.check(predictor.embed(jpeg_bytes))["ood_score"])

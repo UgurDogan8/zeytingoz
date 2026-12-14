@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from conftest import fake_search_scores
+from conftest import ALWAYS_OOD, NEVER_OOD, fake_search_scores
 from zeytingoz import config, search
+from zeytingoz.ood import OODDetector
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py")
 TIMEOUT = 60
@@ -14,6 +15,23 @@ TIMEOUT = 60
 
 def _texts(elements) -> str:
     return "\n".join(str(e.value) for e in elements)
+
+
+@pytest.fixture(autouse=True)
+def ood_threshold(make_ood_detector, monkeypatch):
+    """Uygulamanın OOD indeksi yerine küçük bir dedektör; varsayılan hiçbir görüntüyü reddetmez.
+
+    Test state["threshold"] = ALWAYS_OOD yaparak her görüntüyü dağılım dışı saydırabilir.
+    st.cache_resource süreç geneli olduğundan önbellek her testte temizlenir.
+    """
+    import streamlit as st
+
+    state = {"threshold": NEVER_OOD}
+    monkeypatch.setattr(OODDetector, "from_threshold_file",
+                        classmethod(lambda cls, path=None: make_ood_detector(state["threshold"])))
+    st.cache_resource.clear()
+    yield state
+    st.cache_resource.clear()
 
 
 @pytest.fixture
@@ -47,6 +65,24 @@ def test_confident_prediction_shows_label(make_bundle, monkeypatch, no_results):
     assert "Sağlıklı" in _texts(at.success)
     assert at.metric[0].value == "%100,0"
     assert "Emin değilim" not in _texts(at.warning)
+    assert "zeytin yaprağı algılanmadı" not in _texts(at.warning)
+    assert "(OOD) skoru" in _texts(at.caption)  # yaprak görüntüsünde de skor küçük satırda
+
+
+def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_results, ood_threshold):
+    ood_threshold["threshold"] = ALWAYS_OOD
+    # Hep %100 "healthy" diyen model: OOD olmasaydı güvenle teşhis koyardı
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("dummy", {"strategy": "constant", "constant": 0})))
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    at.button[0].click().run()
+    assert not at.exception
+    assert ("Görüntüde zeytin yaprağı algılanmadı. Yaprağı açık renkli düz bir zemine koyup tekrar çekin."
+            in _texts(at.warning))
+    assert not at.success and not at.metric and not at.get("progress")  # teşhis ve olasılık yok
+    assert "Sağlıklı" not in _texts(at.markdown) and "Bakım önerisi" not in _texts(at.markdown)
+    assert not any("Grad-CAM" in e.label for e in at.expander)  # Grad-CAM bölümü de yok
+    caption = _texts(at.caption)
+    assert "(OOD) skoru" in caption and "eşik 0,000" in caption
 
 
 def test_low_confidence_abstains_and_shows_top_two(make_bundle, monkeypatch, no_results):

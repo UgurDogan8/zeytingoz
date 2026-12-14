@@ -198,3 +198,20 @@ def dev_split(evaluation_split_file, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path / "models")
     return evaluation_split_file
+
+
+# --- Dağılım dışı (OOD) dedektörü --------------------------------------------------
+NEVER_OOD, ALWAYS_OOD = 2.0, 0.0  # kosinüs uzaklığı en fazla 2; skor > 0 her zaman
+
+
+@pytest.fixture(scope="session")
+def make_ood_detector(toy_embeddings):
+    """make_ood_detector(threshold) -> küçük referansla gerçek OODDetector.
+
+    Testlerdeki omurga rastgele olduğundan skorun kendisi anlamsızdır; davranışı eşik belirler:
+    NEVER_OOD (2.0) hiçbir görüntüyü reddetmez, ALWAYS_OOD (0.0) hepsini reddeder.
+    """
+    from zeytingoz.ood import OODDetector
+
+    X, _ = toy_embeddings
+    return lambda threshold=NEVER_OOD: OODDetector(X, k=10, threshold=threshold)

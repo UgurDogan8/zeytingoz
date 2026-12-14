@@ -265,6 +265,28 @@ python scripts/calibrate_threshold.py --model svm --params '{"C": 10, "gamma": 0
   okur (yoksa 0,60). Son model **aynı kalibrasyonla** paketlenmelidir:
   `evaluate_holdout.py ... --calibration <seçilen yöntem>` (uyuşmazsa script uyarır).
 
+## Dağılım dışı (OOD) koruması
+
+Sınıflandırıcı kapalı kümedir: yaprak olmayan bir fotoğrafı da üç sınıftan birine, bazen
+%97 güvenle atar. Bu yüzden güven eşiğinden bağımsız ikinci bir kontrol var
+(`src/zeytingoz/ood.py`):
+
+- **Referans:** yalnızca train bölmesinin dondurulmuş EfficientNet-B0 embedding'leri (L2 normalize).
+  Test bölmesi hiçbir adımda yüklenmez (`forbid_splits("test")`).
+- **Skor:** en yakın 10 train embedding'ine ortalama kosinüs uzaklığı. Skor her zaman
+  dondurulmuş omurganın embedding'iyle hesaplanır (son model fine-tune olsa bile).
+- **Eşik:** val skorlarının 99. persentili (gerçek yaprakların ~%1'i reddedilir); skor > eşik
+  ise `is_ood`. Val'in train'le md5 ve `group_id` paylaşmadığı eşikten önce doğrulanır.
+
+```bash
+python scripts/calibrate_ood.py     # app/ood_threshold.json (eşik, k, persentil, referans sayısı, tarih, sha256)
+python scripts/evaluate_ood.py      # data/ood/ (git dışı) + val: AUROC, yakalama ve yanlış red oranları
+```
+`evaluate_ood.py` sonuçları `results/ood/ood_eval.csv`'ye, skor histogramını
+`results/figures/ood_scores.png`'ye yazar; dosya adında "bitki" geçen görüntüler
+"başka bitki yaprağı" satırında ayrıca raporlanır. Embedding dosyası ya da train bölmesi
+değişirse uygulama eski eşiği kullanmaz, açılışta hata verir: eşiği yeniden hesaplayın.
+
 ## Metrikler
 
 Doğruluk, kesinlik, duyarlılık, **özgüllük** (sınıf bazlı, bire karşı hepsi), F1
@@ -294,7 +316,12 @@ $env:ZEYTINGOZ_MODEL = "models/dev_knn.joblib"
 ```python
 from zeytingoz.inference import Predictor
 Predictor.load().predict("app/examples/healthy.jpg")
-# {'label': 'healthy', 'label_tr': 'Sağlıklı', 'probabilities': {...}, 'confidence': 0.99}
+# {'label': 'healthy', 'label_tr': 'Sağlıklı', 'probabilities': {...}, 'confidence': 0.99,
+#  'ood_score': None, 'is_ood': None}
+
+from zeytingoz.ood import OODDetector       # OOD kontrolü için dedektör verilir (API ve arayüz verir)
+Predictor.load(ood=OODDetector.from_threshold_file()).predict("app/examples/healthy.jpg")
+# {..., 'ood_score': 0.126, 'is_ood': False}
 ```
 
 ### API (FastAPI)
@@ -308,11 +335,14 @@ curl -F "file=@app/examples/healthy.jpg;type=image/jpeg" http://127.0.0.1:8000/p
 
 | Uç nokta | Dönüş |
 |---|---|
-| `GET /health` | 200 model yüklü (`model`, `purpose`, `classes`); 503 model yüklenemedi |
-| `POST /predict` (form alanı `file`) | 200 `label`, `label_tr`, `probabilities`, `confidence` |
+| `GET /health` | 200 model yüklü (`model`, `purpose`, `classes`); 503 model veya OOD indeksi yüklenemedi |
+| `POST /predict` (form alanı `file`) | 200 `label`, `label_tr`, `probabilities`, `confidence`, `ood_score`, `is_ood` |
+
+`is_ood: true` ise görüntüde zeytin yaprağı algılanmadı: sınıf ve olasılıklar yine döner,
+ama istemci bunları teşhis olarak göstermemeli (Streamlit göstermez).
 
 Hata kodları: 400 boş dosya, 413 10 MB'tan büyük, 415 içerik türü `image/*` değil,
-422 görüntü bozuk / okunamıyor, 503 model yok.
+422 görüntü bozuk / okunamıyor, 503 model veya OOD indeksi yok.
 
 ### Arayüz (Streamlit)
 

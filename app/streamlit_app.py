@@ -25,6 +25,7 @@ except ModuleNotFoundError:  # Streamlit Community Cloud: paket kurulmaz, kaynak
 from zeytingoz import config
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
 from zeytingoz.models import MODEL_LABELS
+from zeytingoz.ood import OODDetector
 from zeytingoz.analysis import best_params, best_so_far, grid_note, load_search_results, summary_table
 from zeytingoz.protocol import MANIFEST_NAME, METHODS
 from zeytingoz.search import results_path
@@ -37,6 +38,7 @@ UPLOAD_TYPES = ["jpg", "jpeg", "png", "webp", "bmp"]
 METHOD_LABELS = {"grid": "Grid", "random": "Random", "bayes": "Bayes (TPE)"}
 METHOD_COLORS = {"Grid": "#257de0", "Random": "#f47230", "Bayes (TPE)": "#00b894"}
 GRID_PERMUTATIONS = 5
+OOD_MESSAGE = "Görüntüde zeytin yaprağı algılanmadı. Yaprağı açık renkli düz bir zemine koyup tekrar çekin."
 
 st.set_page_config(page_title="ZeytinGöz", page_icon="🫒", layout="wide")
 
@@ -55,10 +57,20 @@ def github_token() -> str | None:
         return None
 
 
+@st.cache_resource(show_spinner="Yaprak referans indeksi kuruluyor...")
+def get_ood_detector() -> OODDetector:
+    # Train embedding'leri + app/ood_threshold.json; açılışta bir kez kurulur, model paketinden bağımsız.
+    return OODDetector.from_threshold_file()
+
+
 @st.cache_resource(show_spinner="Model yükleniyor...")
 def get_predictor(source: str) -> Predictor:
     # Token önbellek anahtarına girmesin diye burada okunur.
-    return Predictor.load(source, token=github_token())
+    return Predictor.load(source, token=github_token(), ood=get_ood_detector())
+
+
+def score_text(score: float) -> str:
+    return f"{score:.3f}".replace(".", ",")
 
 
 @st.cache_data
@@ -99,6 +111,20 @@ def selected_image() -> tuple[bytes, str] | None:
 
 
 # --- Sekme 1: Teşhis -----------------------------------------------------------
+def render_ood_score(result: dict, predictor: Predictor) -> None:
+    """Küçük, gri satır: OOD skoru ve eşiği."""
+    st.caption(
+        f"Yaprak benzerliği (OOD) skoru: {score_text(result['ood_score'])} — "
+        f"eşik {score_text(predictor.ood.threshold)}; eşiğin üstü yaprak sayılmaz."
+    )
+
+
+def render_ood(result: dict, predictor: Predictor) -> None:
+    """Dağılım dışı görüntü: teşhis ve olasılıklar gösterilmez."""
+    st.warning(OOD_MESSAGE, icon="🚫")
+    render_ood_score(result, predictor)
+
+
 def render_result(result: dict) -> None:
     if is_uncertain(result):
         (c1, p1), (c2, p2) = top_k(result, 2)
@@ -187,7 +213,11 @@ def tab_diagnosis() -> None:
         except (OSError, SyntaxError, ValueError):
             st.error("Görüntü okunamadı; dosya bozuk olabilir. Başka bir fotoğraf deneyin.")
             return
+        if result["is_ood"]:
+            render_ood(result, predictor)
+            return
         render_result(result)
+        render_ood_score(result, predictor)
 
         with st.expander("🔥 Grad-CAM — model yaprağın neresine bakıyor?"):
             st.info("Yakında: modelin karar verirken odaklandığı bölgeyi gösteren ısı haritası.")
