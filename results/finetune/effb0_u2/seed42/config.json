@@ -1,0 +1,26 @@
+{
+  "seed": 42,
+  "hparams": {
+    "epochs": 15,
+    "batch_size": 32,
+    "lr_head": 0.001,
+    "lr_backbone": 0.0001,
+    "weight_decay": 0.0001,
+    "patience": 3,
+    "unfreeze_blocks": 2,
+    "class_weight": "none",
+    "subset": 0,
+    "pretrained": true
+  },
+  "device": "cuda",
+  "dev_split": false,
+  "split_file": "/kaggle/working/zeytingoz/data/processed/splits.csv",
+  "split_md5": "23e0564f65d26040d91ca4c5a5859b6b",
+  "git_commit": "32d79967ce93dabd44ca49dc4e004f3762940e6b",
+  "timestamp": "2026-12-14T19:33:39",
+  "versions": {
+    "python": "3.13.16",
+    "torch": "2.11.0+cu130",
+    "timm": "1.0.30"
+  }
+}

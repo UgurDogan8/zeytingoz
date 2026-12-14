@@ -1,0 +1,41 @@
+{
+  "run": "effb0_u2",
+  "seed": 43,
+  "best_epoch": 15,
+  "n_train": 1987,
+  "n_inner": 326,
+  "n_val": 496,
+  "early_stopping": "iç doğrulama: train'in StratifiedGroupKFold(group_id, 7, seed 42) ilk katı; val seçimde kullanılmadı",
+  "metrics": {
+    "accuracy": 0.9314516129032258,
+    "precision_macro": 0.9350556490943625,
+    "recall_macro": 0.928767600425607,
+    "specificity_macro": 0.9633142518220738,
+    "f1_macro": 0.931429426548648,
+    "f1_weighted": 0.9313751984446295,
+    "roc_auc_ovr": 0.9926596887771809
+  },
+  "per_class": {
+    "healthy": {
+      "precision": 0.9261744966442953,
+      "recall": 0.9517241379310345,
+      "specificity": 0.9686609686609686,
+      "f1": 0.9387755102040817,
+      "support": 145
+    },
+    "aculus_olearius": {
+      "precision": 0.959349593495935,
+      "recall": 0.8939393939393939,
+      "specificity": 0.9862637362637363,
+      "f1": 0.9254901960784314,
+      "support": 132
+    },
+    "peacock_spot": {
+      "precision": 0.9196428571428571,
+      "recall": 0.9406392694063926,
+      "specificity": 0.9350180505415162,
+      "f1": 0.9300225733634312,
+      "support": 219
+    }
+  }
+}
