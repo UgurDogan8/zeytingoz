@@ -4,7 +4,7 @@
 
 ## Ham veri ve birebir kopyalar
 
-G02, sabitlenmiş kaynak commit'indeki beş arşivden gelen 3.400 RGB JPEG'i Pillow ile doğruladı ve tüm pikselleri çözebildi. Boş, bozuk, etiketsiz veya çözme uyarısı veren dosya bulunmadı. Aynı MD5'e sahip dosyalarda sınıf çelişkisi yok. G03, `~/zeytingoz/data/raw` üzerinden `prepare_data.py` ile geçici bir manifest üretti. Sürümlenmiş manifest ile bayt düzeyinde eşleşti. [Veri seti arşivleri](https://github.com/sinanuguz/CNN_olive_dataset/tree/9cfb701f9ea23ef5338ff077827ea773c2ce3d5b) · [G02 ham veri denetimi](../results/data_review/raw_data_audit.json)
+G02, sabitlenmiş kaynak commit'indeki beş arşivden gelen 3.400 RGB JPEG'i Pillow ile doğruladı ve tüm pikselleri çözebildi. Boş, bozuk, etiketsiz veya çözme uyarısı veren dosya bulunmadı. Aynı MD5'e sahip dosyalarda sınıf çelişkisi yok. G03, `data/raw` üzerinden `prepare_data.py` ile geçici bir manifest üretti. Sürümlenmiş manifest ile bayt düzeyinde eşleşti. [Veri seti arşivleri](https://github.com/sinanuguz/CNN_olive_dataset/tree/9cfb701f9ea23ef5338ff077827ea773c2ce3d5b) · [G02 ham veri denetimi](../results/data_review/raw_data_audit.json)
 
 | Kontrol | Sonuç |
 | --- | ---: |
@@ -87,11 +87,11 @@ Uğur'un onayladığı manuel kayıt `keep_md5` ve `merge_md5` alanlarıyla iki 
 
 Arka plan ve sınıf dağılımlarının birlikte değişmesi, modelin çekim zeminini sınıf tahmini için bir kısayol olarak kullanması riskini doğuruyor. Görsel kontrol her kümeden sınıf başına iki örneği, toplam 12 görüntüyü kapsadı. G02 küme üyeliği hesaplamayla belirlendi. Arka plan kısayolu riski henüz model üzerinde doğrulanmadı. [Arka plan galerisi](../results/figures/data_review/background_contact_sheet.png) · [Üye listeleri ve parametreler](../results/data_review/background_audit.json)
 
-G02, sürümlenmiş `StandardScaler → PCA(50) → t-SNE(2B, perplexity=30, init=pca, seed=42)` akışını çalıştırıp `DBSCAN(eps=4.0, min_samples=5, metric="euclidean")` ile belgelenmiş iki küçük kümenin boyut ve sınıf dağılımlarını elde etti. 126 parametre bileşimi aynı iki üye listesini üretti ve bağımsız tekrar iki MD5 kümesini yeniden verdi. Özgün DBSCAN parametreleri ve MD5 listeleri erişilen kaynaklarda yok. Belgedeki 2.652 üyeli ana küme yeniden elde edilemedi. G02 ayarında en büyük küme 2.859, gürültü 15. Eski tabloda üç kümenin dışında kalan 252 örneğin durumu belgelenmemiş. Küçük kümelerin tarihsel üyeliğini doğrulamak için özgün listeler gerekir. [Ön işleme belgesi](on_isleme.md) · [G02 raporu](../../omer_g02/g02_report.md)
+G02, sürümlenmiş `StandardScaler → PCA(50) → t-SNE(2B, perplexity=30, init=pca, seed=42)` akışını çalıştırıp `DBSCAN(eps=4.0, min_samples=5, metric="euclidean")` ile belgelenmiş iki küçük kümenin boyut ve sınıf dağılımlarını elde etti. 126 parametre bileşimi aynı iki üye listesini üretti ve bağımsız tekrar iki MD5 kümesini yeniden verdi. Özgün DBSCAN parametreleri ve MD5 listeleri erişilen kaynaklarda yok. Belgedeki 2.652 üyeli ana küme yeniden elde edilemedi. G02 ayarında en büyük küme 2.859, gürültü 15. Eski tabloda üç kümenin dışında kalan 252 örneğin durumu belgelenmemiş. Küçük kümelerin tarihsel üyeliğini doğrulamak için özgün listeler gerekir. [Ön işleme belgesi](on_isleme.md) · [G02 denetim verileri](../results/data_review/README.md)
 
 ## A9 protokolü ve doğrulama
 
-`StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=42)` index'teki `group_id` değerleriyle çalışır. 0–2 test, 3–5 val, 6–19 train olur. CSV index sırasını korur ve `md5,split` sütunlarını taşır. G04 adayı G01 üreticisiyle iki kez oluşturuldu ve çıktılar bayt düzeyinde eşleşti. Üretim ortamı Python 3.12.3, scikit-learn 1.9.1, pandas 3.1.2 ve NumPy 2.5.5. [A9 görev rehberi](Ömer_Görev_Rehberi.md) · [G01 üreticisi](../scripts/make_splits.py) · [G04 adayı](../.cache/omer_g04/a9_candidate.csv) · [G04 tekrarı](../.cache/omer_g04/a9_repeat.csv)
+`StratifiedGroupKFold(n_splits=20, shuffle=True, random_state=42)` index'teki `group_id` değerleriyle çalışır. 0–2 test, 3–5 val, 6–19 train olur. CSV index sırasını korur ve `md5,split` sütunlarını taşır. G04 adayı G01 üreticisiyle iki kez oluşturuldu ve çıktılar bayt düzeyinde eşleşti. Üretim ortamı Python 3.12.3, scikit-learn 1.9.1, pandas 3.1.2 ve NumPy 2.5.5. [A9 görev rehberi](Ömer_Görev_Rehberi.md) · [G01 üreticisi](../scripts/make_splits.py) · [Sürümlenmiş A9 bölmesi](../data/processed/splits.csv)
 
 G01 adayında, G04 adayında ve resmî A9 bölmesinde bölme ve sınıf adetleri aynı.
 
@@ -124,7 +124,7 @@ A9 yeniden hesaplandığında 1.213 görüntü (%36,6909) bölme değiştirdi. 2
 | G04 hedefli testleri | 71 geçti, 1 atlandı. Ön işleme paritesi testinin beklediği `data/raw` yolu o koşuda worktree'de yoktu |
 | Resmî `data/processed/splits.csv` SHA-256 | `bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1` |
 
-G01 ve tekrar dosyası ana reponun `.cache` dizininde korundu. Hazır `.npy` üzerinden sadece otomatik gruplama tekrar hesaplandığında eski grup vektörü birebir elde edildi. Ardından MD5 kaydı uygulanınca G04 index'i bayt düzeyinde yeniden üretildi. `.npy` yeniden üretilmedi. [G01 adayı](../../omer_candidate_splits.csv) · [G01 tekrarı](../../omer_candidate_splits_repeat.csv)
+G01 adayı ve doğrulama tekrarı yerel çalışma çıktıları olarak saklandı. Hazır `.npy` üzerinden sadece otomatik gruplama tekrar hesaplandığında eski grup vektörü birebir elde edildi. Ardından MD5 kaydı uygulanınca G04 index'i bayt düzeyinde yeniden üretildi. `.npy` yeniden üretilmedi. [Gruplama özeti](../results/data_review/duplicate_group_summary.csv)
 
 Ortak `objective.cv_folds` G04 train'indeki 2.313 görüntü ve 2.125 grup üzerinde çalıştırıldı. Varsayılan seed 42 ile validasyon katlarında sırasıyla 463, 463, 463, 462, 462 görüntü var. Her görüntü bir kez validasyona düştü ve hiçbir katta eğitim ile validasyon arasında ortak grup çıkmadı. Birleşen çift birlikte 2. validasyon katına düştü (0 tabanlı 1). Seed 43–46 ile grubun 1 tabanlı validasyon katları sırasıyla 3, 2, 2, 4 ve tüm katlarda grup çakışması yine sıfır. G01'de 1744, seed 42 ile 5. validasyon katındaydı ve 1745 A9 val'deydi. A9 test bölmesi dosya, üyelik ve dağılım açısından kontrol edildi. Model performansı ölçülmedi, holdout ve HPO başlatılmadı. [Ortak CV kodu](../src/zeytingoz/objective.py)
 

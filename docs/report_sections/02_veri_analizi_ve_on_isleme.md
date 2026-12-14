@@ -32,6 +32,10 @@ En büyük sınıfın en küçük sınıfa oranı 1.458 / 876 ≈ 1,66’dır. B
 
 ![Tekil görüntülerin sınıflara göre sayı ve yüzde dağılımı](../../results/figures/data_review/class_distribution.png)
 
+## Örnek görüntüler (A5)
+
+Mevcut ızgara resmî A9 train bölmesinden sınıf başına sekiz farklı grubu gösterir. [Örnek ızgarası](../../results/figures/sample_grid.png) · [Örnek kimlikleri](../../results/figures/sample_grid.csv)
+
 ## Görüntü düzeyinde aykırı değerler (A6)
 
 EXIF yönü düzeltildikten sonra genişlik ve yükseklik kaydedilmiştir. Parlaklık gri ton değerlerinin ortalaması, kontrast standart sapması, keskinlik ise Pillow `FIND_EDGES` çıktısının varyansı ile ölçülmüştür. Keskinlik skoru kenar tepkisini ölçer. Örneğin dokulu bir zemin skoru yükseltebilir. Aykırı değer sınırları her ölçüt için veri genelindeki birinci ve üçüncü çeyreklerden `Q1 − 1,5 × IQR` ve `Q3 + 1,5 × IQR` olarak belirlenmiştir. [Ölçümler ve aykırı değer bayrakları](../../results/data_review/image_statistics.csv)
@@ -77,4 +81,4 @@ Yakın kopya grupları, ölçeklenmemiş EfficientNet-B0 embedding’lerinin kos
 
 Önceki adayda biri train, diğeri val bölmesinde yer alan 1744 ve 1745 gruplarındaki iki halkalı leke görüntüsünün kosinüs benzerliği 0,924421’dir. Karşılıklı en yakın komşuluk, sap ve leke yerleşimleri ile hizalanmış yaprak penceresindeki 0,993 parlaklık korelasyonu, bunların aynı yaprağa ait olabileceğini destekler. Resmî index, bu iki kaydı ekip onayıyla aynı grupta tutar. Sağlıklı ve halkalı leke etiketlerinin birlikte bulunduğu 1402 ve 1405 grupları, uzman doğrulaması bekleyen olası etiket gürültüsü olarak kaydedilmiş ve arşiv etiketleri korunmuştur. [1744/1745 karşılaştırması](../../results/figures/data_review/near_duplicate_1744_1745.png) · [MD5 birleştirme kaydı](../../data/manual_group_merges.csv) · [Karışık etiketli çiftler](../../results/data_review/mixed_label_groups.csv)
 
-A9 ve eğitimde kullanılan gruplu CV, kayıtlı grup üyelerinin değerlendirme sınırını aşmasını engeller. Grup tanımının kapsamadığı benzer çekimler kalabilir. Görev rehberindeki grupsuz 0,964 ve gruplu 0,958 macro-F1 değerleri önceki bir lojistik regresyon gözlemine aittir. Resmî A9 train bölmesinde karşılaştırmalı CV henüz yürütülmemiştir. [Kopya raporu](../duplicate_report.md) · [A8 deney protokolü](../a8_cv_protocol.md)
+A9 ve eğitimde kullanılan gruplu CV, kayıtlı grup üyelerinin değerlendirme sınırını aşmasını engeller. Grup tanımının kapsamadığı benzer çekimler kalabilir. A8'in sabit parametreli, kat bazlı karşılaştırması bekliyor. Upstream'deki ayrı karşılaştırma, Bayes aramasından seçilen lojistik regresyon ayarlarını kullandı. [Kopya raporu](../duplicate_report.md) · [A8 deney protokolü](../a8_cv_protocol.md) · [Upstream karşılaştırması](../../scripts/leakage_cv.py)

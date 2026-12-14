@@ -32,4 +32,4 @@ Manuel kayıtta `keep_md5` değeri `ced8c0aee2b92191968f621a3145e13c`, `merge_md
 
 ## Sızıntı etkisinin sonraki ölçümü
 
-Ömer’in görev rehberi, önceki bir lojistik regresyon denemesinde grupsuz CV için 0,964 ve gruplu CV için 0,958 macro-F1 bildiriyor. Bu değerler rehberdeki tarihsel gözlemdir. G09A kapsamındaki doğrulama gruplama ve veri kalitesiyle sınırlıdır. Resmî A9 bölmesi G05'te onaylandı. HPO protokolü ayrı çalışmada uygulandıktan sonra aynı model ve değerlendirme ayarlarıyla `StratifiedKFold` ile `StratifiedGroupKFold` karşılaştırması yapılacaktır. A8'in kopya denetimi ve görsel örnekleri hazır, karşılaştırmalı CV maddesi açıktır. [A8 görev rehberi](Ömer_Görev_Rehberi.md#a8-kopya-ve-yakın-kopya-raporu--21-23) · [Resmî A9 bölmesi](data_review.md#a9-protokolü-ve-doğrulama)
+A8'in kopya denetimi ve görsel örnekleri hazır. Sabit `C=1.0` ile planlanan kat bazlı karşılaştırma bekliyor. Upstream'deki ayrı karşılaştırma, Bayes aramasından seçilen lojistik regresyon ayarlarını kullandı. [A8 deney protokolü](a8_cv_protocol.md) · [Upstream karşılaştırması](../scripts/leakage_cv.py) · [Resmî A9 bölmesi](data_review.md#a9-protokolü-ve-doğrulama)

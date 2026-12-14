@@ -12,7 +12,7 @@ ZeytinGöz, tek bir zeytin yaprağı fotoğrafı için üç sınıftan birine ai
 | `aculus_olearius` | *Aculus olearius* zararıyla ilişkilendirilen örneklere benzerlik. |
 | `peacock_spot` | Halkalı leke etiketli örneklere benzerlik. |
 | Çekimser sonuç | Sınıf skorlarından hesaplanan güven dağıtım eşiğinin altında kalmıştır. |
-| OOD reddi | Görüntü embedding’inin referans örneklere uzaklığı, k-NN tabanlı dağılım dışı (OOD) korumasının sınırını aşmıştır. OOD reddinde bakım önerileri ve Grad-CAM gizlenir. |
+| OOD reddi | Görüntü embedding’inin referans örneklere uzaklığı, k-NN tabanlı dağılım dışı (OOD) korumasının sınırını aşmıştır. OOD reddinde veya karar alınamadığında tahmin, ısı haritası ve bakım önerisi gizlenir. |
 
 ## Veri ve model hattı
 
@@ -25,8 +25,14 @@ Görüntü, EXIF yönü düzeltilip RGB’ye çevrildikten sonra kırpılmadan b
 | Sınıflandırıcı, hiperparametreler ve seçim gerekçesi | Bekleniyor |
 | Artefakt sürümü, SHA-256 ve dağıtım kodu sürümü | Bekleniyor |
 | Olasılık kalibrasyonu ve çekimserlik eşiği | Bekleniyor |
-| OOD referans kümesi, uzaklık tanımı, `k` ve eşik | Dağıtım kodu ve artefakt üzerinden doğrulanacak |
+| Güncel OOD referans kümesi, uzaklık tanımı, `k` ve eşik | Aşağıda belgelenmiştir |
 | Açıklama yöntemi ve modelle uyum doğrulaması | [Grad-CAM ve açıklanabilirlik planı](gradcam_plan.md) |
+
+## Güncel OOD koruması
+
+İndeks, resmî A9 train bölmesindeki 2.313 adet L2 normalize EfficientNet-B0 embedding’inden kurulur. Skor en yakın 10 referansa olan kosinüs uzaklıklarının ortalamasıdır. Eşik A9 val bölmesindeki 496 skorun 99. persentilidir ve kayıtlı değeri `0.30764320492744446`’dır. Yalnızca `skor > eşik` olduğunda OOD reddi verilir. Sınıflandırıcı omurgası fine-tune edilmiş olsa bile OOD için aynı dondurulmuş ImageNet omurgası kullanılır. Uygulama yüklenirken embedding dosyasının ve train referans kimliklerinin SHA-256 özetleri denetlenir. [Dedektör](../src/zeytingoz/ood.py) · [Eşik kaydı](../app/ood_threshold.json)
+
+Upstream, telefon, başka bitki yaprağı ve nesne/sahne alt kümelerinden toplam 67 OOD görüntüsünü değerlendirdi. A9 val, eşik belirleme ve dağılım içi karşılaştırma için kullanıldı. Kampüs saha doğrulaması bekliyor. [Upstream OOD değerlendirmesi](../results/ood/ood_eval.csv) · [Saha testi planı](field_test_plan.md)
 
 ## Değerlendirme
 

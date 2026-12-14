@@ -37,6 +37,4 @@ Madde numaraları [bakım önerisi dosyasındaki](../app/recommendations.json) s
 
 `load_recommendations()` UTF-8 JSON dosyasını okur. `render_recommendation()` modelin `label` değerini anahtar olarak kullanır ve `title`, `items` ve `sources` alanlarını gösterir. `sources`, Streamlit altyazısında birleştirilen Markdown bağlantı dizisidir.
 
-Güven skoru `config.ABSTAIN_THRESHOLD` altındaysa uygulama en olası iki sınıfı çekimserlik uyarısıyla gösterir ve sınıfa özel öneri kartını gizler. Uzman görüşü uyarısı her görüntü sonucunun altında yer alır.
-
-Güncel dağıtım kodu entegre edildiğinde OOD denetimi güven eşiğinden önce uygulanır. `is_ood=True` olan sonuçlarda sınıfa özel bakım önerisi ve Grad-CAM gizlenir. Bu davranışın G09D dalındaki entegrasyon kontrolü bekliyor. [Arayüz kabul koşulu](gradcam_plan.md#streamlit-kabul-koşulu)
+`Predictor.predict()` sonucunda açıkça `is_ood=False` olduğunda güven skoru mevcut `is_uncertain()` kuralıyla değerlendirilir. `config.ABSTAIN_THRESHOLD` altındaki skorlar çekimserlik uyarısı ve en olası iki sınıfı gösterir. Eşiğe ulaşan skorlarda ilgili sınıfın bakım kartı gösterilir. OOD reddinde veya OOD kararı alınamadığında bakım kartı, açıklama ve sınıf tahmini gizlenir. [Streamlit kodu](../app/streamlit_app.py) · [OOD ve açıklama akışı](gradcam_plan.md#ood-ve-streamlit)

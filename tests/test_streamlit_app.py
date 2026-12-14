@@ -20,6 +20,10 @@ def _texts(elements) -> str:
     return "\n".join(str(e.value) for e in elements)
 
 
+def _images(app: AppTest):
+    return app.get("image") or app.get("imgs")
+
+
 @pytest.fixture(autouse=True)
 def ood_threshold(make_ood_detector, monkeypatch):
     """Uygulamanın OOD indeksi yerine küçük bir dedektör; varsayılan hiçbir görüntüyü reddetmez.
@@ -62,7 +66,7 @@ def _click_example(bundle, monkeypatch) -> AppTest:
     return at
 
 
-@pytest.mark.parametrize("class_id,label", enumerate(config.CLASSES))
+@pytest.mark.parametrize("class_id,label", list(enumerate(config.CLASSES)))
 def test_confident_prediction_shows_label_and_care(class_id, label, make_bundle, monkeypatch, no_results):
     at = _click_example(make_bundle("dummy", {"strategy": "constant", "constant": class_id}), monkeypatch)
     assert config.CLASS_LABELS_TR[label] in _texts(at.success)
@@ -89,7 +93,7 @@ def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_result
     assert not at.success and not at.metric and not at.get("progress")  # teşhis ve olasılık yok
     assert "Sağlıklı" not in _texts(at.markdown) and "Bakım önerisi" not in _texts(at.markdown)
     assert not any("ısı haritası" in button.label for button in at.button)
-    assert len(at.get("imgs")) == 1
+    assert len(_images(at)) == 1
     caption = _texts(at.caption)
     assert "(OOD) skoru" in caption and "eşik 0,000" in caption
 
@@ -122,7 +126,7 @@ def test_explanation_requires_explicit_id_prediction(decision, method, tmp_path,
     result = {
         "label": "healthy", "label_tr": "Sağlıklı", "confidence": 1.0,
         "probabilities": dict(zip(config.CLASSES, [1.0, 0.0, 0.0])),
-        "ood_score": 0.3,
+        "ood_score": 0.3 if decision is True else 0.2,
     }
     if decision != "missing":
         result["is_ood"] = decision
@@ -145,14 +149,14 @@ def test_explanation_requires_explicit_id_prediction(decision, method, tmp_path,
     app = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
     app.button[0].click().run()
     assert not app.exception and not calls
-    assert len(app.get("imgs")) == 1
+    assert len(_images(app)) == 1
     buttons = [button for button in app.button if "ısı haritası" in button.label]
     if method:
         assert len(buttons) == 1 and buttons[0].label.startswith(method)
         buttons[0].click().run()
         assert not app.exception
         assert calls == [(method, "healthy", False)]
-        assert len(app.get("imgs")) == 2
+        assert len(_images(app)) == 2
     else:
         assert not buttons
         assert "Bakım önerisi" not in _texts(app.markdown)
