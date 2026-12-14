@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # Streamlit Community Cloud: paket kurulmaz, kaynak
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from zeytingoz import config
+from zeytingoz.gradcam import ExplanationUnavailable, explain_gradcam, explain_occlusion, supports_gradcam
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
 from zeytingoz.models import MODEL_LABELS
 from zeytingoz.ood import OODDetector
@@ -135,7 +136,7 @@ def render_result(result: dict) -> None:
             icon="🤔",
         )
     else:
-        st.success(f"### {result['label_tr']}", icon="🫒")
+        st.success(f"### Model tahmini · {result['label_tr']}", icon="🫒")
     st.metric("Güven skoru", pct(result["confidence"]))
 
     st.markdown("**Sınıf olasılıkları**")
@@ -150,18 +151,58 @@ def render_result(result: dict) -> None:
 
 
 def render_recommendation(result: dict) -> None:
-    st.markdown("#### 🌱 Bakım önerisi")
+    if result.get("is_ood") is not False:
+        return
     if is_uncertain(result):
-        st.info("Teşhis belirsiz olduğu için öneri gösterilmiyor. Daha net bir fotoğrafla tekrar deneyin.")
+        st.info("Tahmin belirsiz olduğu için öneri gösterilmiyor.")
         return
     rec = load_recommendations().get(result["label"])
     if not rec:
         st.info("Bakım önerisi metinleri hazırlanıyor (`app/recommendations.json`).")
         return
+    st.markdown("#### 🌱 Bakım önerisi")
     st.markdown(f"**{rec.get('title', result['label_tr'])}**")
     st.markdown("\n".join(f"- {item}" for item in rec.get("items", [])))
     if rec.get("sources"):
-        st.caption("Kaynaklar: " + "; ".join(rec["sources"]))
+        st.caption("Resmî kaynaklar · " + " · ".join(rec["sources"]))
+
+
+def render_explanation(predictor: Predictor, data: bytes, result: dict) -> None:
+    if result.get("is_ood") is not False or is_uncertain(result):
+        return
+    if supports_gradcam(predictor.pipeline):
+        method, explain = "Grad-CAM", explain_gradcam
+        description = "Seçilen sınıfın ham skoruna pozitif katkı"
+    else:
+        method, explain = "Örtme duyarlılığı", explain_occlusion
+        description = "Bölgeler örtüldüğünde seçilen sınıfın olasılığındaki düşüş"
+    if not st.button(f"{method} ısı haritasını göster"):
+        return
+    try:
+        heatmap = explain(predictor, data, label=result["label"], is_ood=result["is_ood"])
+    except ExplanationUnavailable as exc:
+        st.info(str(exc))
+    except (OSError, ValueError, RuntimeError):
+        st.info(f"{method} hesabı bu görüntü için tamamlanamadı.")
+    else:
+        if heatmap is not None:
+            st.image(heatmap.overlay, caption=f"{method} · {description}", width="stretch")
+
+
+def render_prediction(predictor: Predictor, data: bytes, result: dict) -> None:
+    is_ood = result.get("is_ood")
+    if is_ood is True:
+        render_ood(result, predictor)
+        return
+    if is_ood is not False:
+        st.warning("Yaprak benzerliği kontrolü tamamlanamadı. Görüntüyü yeniden deneyin.")
+        return
+
+    render_result(result)
+    render_ood_score(result, predictor)
+    render_explanation(predictor, data, result)
+    render_recommendation(result)
+    st.caption("ZeytinGöz bir karar destek aracıdır; uzman görüşünün yerine geçmez.")
 
 
 def tab_diagnosis() -> None:
@@ -213,16 +254,7 @@ def tab_diagnosis() -> None:
         except (OSError, SyntaxError, ValueError):
             st.error("Görüntü okunamadı; dosya bozuk olabilir. Başka bir fotoğraf deneyin.")
             return
-        if result["is_ood"]:
-            render_ood(result, predictor)
-            return
-        render_result(result)
-        render_ood_score(result, predictor)
-
-        with st.expander("🔥 Grad-CAM — model yaprağın neresine bakıyor?"):
-            st.info("Yakında: modelin karar verirken odaklandığı bölgeyi gösteren ısı haritası.")
-        render_recommendation(result)
-        st.caption("ZeytinGöz bir karar destek aracıdır; uzman görüşünün yerine geçmez.")
+        render_prediction(predictor, data, result)
 
 
 # --- Sekme 2: Model Karşılaştırma ve HPO Laboratuvarı ---------------------------

@@ -1,12 +1,15 @@
 """Streamlit uygulamasının başsız (headless) duman testleri: AppTest betiği tarayıcısız çalıştırır."""
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from conftest import ALWAYS_OOD, NEVER_OOD, fake_search_scores
-from zeytingoz import config, search
+from zeytingoz import config, gradcam, inference, search
 from zeytingoz.ood import OODDetector
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py")
@@ -59,14 +62,19 @@ def _click_example(bundle, monkeypatch) -> AppTest:
     return at
 
 
-def test_confident_prediction_shows_label(make_bundle, monkeypatch, no_results):
-    # Hep "healthy" diyen model: güven 1.0 >= eşik -> normal sonuç
-    at = _click_example(make_bundle("dummy", {"strategy": "constant", "constant": 0}), monkeypatch)
-    assert "Sağlıklı" in _texts(at.success)
+@pytest.mark.parametrize("class_id,label", enumerate(config.CLASSES))
+def test_confident_prediction_shows_label_and_care(class_id, label, make_bundle, monkeypatch, no_results):
+    at = _click_example(make_bundle("dummy", {"strategy": "constant", "constant": class_id}), monkeypatch)
+    assert config.CLASS_LABELS_TR[label] in _texts(at.success)
     assert at.metric[0].value == "%100,0"
     assert "Emin değilim" not in _texts(at.warning)
     assert "zeytin yaprağı algılanmadı" not in _texts(at.warning)
     assert "(OOD) skoru" in _texts(at.caption)  # yaprak görüntüsünde de skor küçük satırda
+    entries = json.loads(Path(APP).with_name("recommendations.json").read_text(encoding="utf-8"))
+    assert set(entries) == set(config.CLASSES)
+    assert entries[label]["title"] in _texts(at.markdown)
+    assert all(item in _texts(at.markdown) for item in entries[label]["items"])
+    assert all(source in _texts(at.caption) for source in entries[label]["sources"])
 
 
 def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_results, ood_threshold):
@@ -80,7 +88,8 @@ def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_result
             in _texts(at.warning))
     assert not at.success and not at.metric and not at.get("progress")  # teşhis ve olasılık yok
     assert "Sağlıklı" not in _texts(at.markdown) and "Bakım önerisi" not in _texts(at.markdown)
-    assert not any("Grad-CAM" in e.label for e in at.expander)  # Grad-CAM bölümü de yok
+    assert not any("ısı haritası" in button.label for button in at.button)
+    assert len(at.get("imgs")) == 1
     caption = _texts(at.caption)
     assert "(OOD) skoru" in caption and "eşik 0,000" in caption
 
@@ -93,6 +102,62 @@ def test_low_confidence_abstains_and_shows_top_two(make_bundle, monkeypatch, no_
     assert "Emin değilim" in warning and "En olası iki sınıf" in warning
     assert "açık renkli bir zemine koyup tekrar çekin" in warning
     assert "öneri gösterilmiyor" in _texts(at.info)
+    assert "Bakım önerisi" not in _texts(at.markdown)
+    assert not any("ısı haritası" in button.label for button in at.button)
+
+
+@pytest.mark.parametrize("decision,method", [
+    (None, None), ("missing", None), (True, None),
+    (False, "Grad-CAM"), (False, "Örtme duyarlılığı"),
+])
+def test_explanation_requires_explicit_id_prediction(decision, method, tmp_path, monkeypatch, no_results):
+    image = Image.new("RGB", (12, 8), "green")
+    example = tmp_path / "healthy.jpg"
+    image.save(example)
+    original_glob = Path.glob
+    monkeypatch.setattr(Path, "glob", lambda self, pattern: (
+        iter([example]) if self.name == "examples" else original_glob(self, pattern)
+    ))
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(tmp_path / "stub.joblib"))
+    result = {
+        "label": "healthy", "label_tr": "Sağlıklı", "confidence": 1.0,
+        "probabilities": dict(zip(config.CLASSES, [1.0, 0.0, 0.0])),
+        "ood_score": 0.3,
+    }
+    if decision != "missing":
+        result["is_ood"] = decision
+    predictor = SimpleNamespace(
+        predict=lambda _: result, is_dev=False, source="stub", model_name="logreg",
+        params={}, meta={}, pipeline=object(), ood=SimpleNamespace(threshold=0.25),
+    )
+    monkeypatch.setattr(inference.Predictor, "load", lambda *args, **kwargs: predictor)
+    calls = []
+
+    def record(method_name):
+        def explain(predictor, data, *, label, is_ood):
+            calls.append((method_name, label, is_ood))
+            return gradcam.Heatmap(np.ones((image.height, image.width)), image)
+        return explain
+
+    monkeypatch.setattr(gradcam, "supports_gradcam", lambda _: method == "Grad-CAM")
+    monkeypatch.setattr(gradcam, "explain_gradcam", record("Grad-CAM"))
+    monkeypatch.setattr(gradcam, "explain_occlusion", record("Örtme duyarlılığı"))
+    app = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    app.button[0].click().run()
+    assert not app.exception and not calls
+    assert len(app.get("imgs")) == 1
+    buttons = [button for button in app.button if "ısı haritası" in button.label]
+    if method:
+        assert len(buttons) == 1 and buttons[0].label.startswith(method)
+        buttons[0].click().run()
+        assert not app.exception
+        assert calls == [(method, "healthy", False)]
+        assert len(app.get("imgs")) == 2
+    else:
+        assert not buttons
+        assert "Bakım önerisi" not in _texts(app.markdown)
+        warning = "zeytin yaprağı algılanmadı" if decision is True else "kontrolü tamamlanamadı"
+        assert warning in _texts(app.warning)
 
 
 def test_app_reads_github_token_from_secrets(fake_github, monkeypatch, tmp_path, no_results):
