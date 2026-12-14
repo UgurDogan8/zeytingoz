@@ -44,16 +44,17 @@ def test_no_secrets_or_personal_data(nb):
     for pattern in forbidden:
         assert not re.search(pattern, text), pattern
     code = "\n".join(_source(c) for c in nb["cells"] if c["cell_type"] == "code")
-    assert 'UserSecretsClient().get_secret("GITHUB_TOKEN")' in code  # token yalnızca çalışma anında okunur
-    for line in code.splitlines():  # token / kimlik başlığı hiçbir print'e girmez
-        if "print(" in line:
-            assert "_token" not in line and "_auth" not in line, line
+    # Repo herkese açık: token, Kaggle secret'ı ya da kimlik başlığı kullanılmaz.
+    for needle in ("UserSecretsClient", "GITHUB_TOKEN", "Authorization", "extraHeader", "kaggle_secrets"):
+        assert needle not in code, needle
+    assert '"git", "clone", "--depth", "1", REPO_URL' in code
 
 
 def test_setup_instructions_present(nb):
     intro = _source(nb["cells"][0])
-    for phrase in ("telefon doğrulaması", "Session options", "Internet", "Accelerator", "Add-ons → Secrets",
-                   "Save & Run All", "resmî belgelerinde yazmıyor"):
+    for phrase in ("telefon doğrulaması", "Session options", "Internet", "Accelerator",
+                   "Save & Run All", "resmî belgelerinde yazmıyor", "iç doğrulama", 'forbid_splits("test")'):
         assert phrase in intro, phrase
+    assert "Secrets" not in intro
     text = json.dumps(nb, ensure_ascii=False)
     assert "--refit-trainval" in text and "GEÇİCİ BÖLME" in text and "evaluate_holdout" in text

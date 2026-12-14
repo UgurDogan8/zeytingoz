@@ -3,24 +3,32 @@
 - Son `unfreeze_blocks` blok + conv_head + bn2 + yeni 3 sınıflı başlık eğitilir; geri kalan donuk.
 - Ön işleme features.py ile aynıdır (EXIF, RGB, 224x224 bicubic, kırpma yok, ImageNet normalizasyonu).
   Augmentation YALNIZCA eğitimde: yatay/dikey çevirme, ±15° döndürme, renk değişimi.
-- Erken durdurma val macro-F1 ile; en iyi epoch'un ağırlıkları tutulur.
+- Erken durdurma ve en iyi epoch seçimi, TRAIN içinden ayrılan gruplu bir İÇ doğrulama kümesiyle
+  (StratifiedGroupKFold(group_id), 7 katın ilki ≈ %14, seed sabit). Val eğitimde hiç görülmez;
+  eğitim bittikten sonra karşılaştırma için bir kez ölçülür (scripts/compare_on_val.py ile adil).
+- Bölmeler yalnızca load_index ile okunur: test her zaman yasaktır (forbid_splits("test")).
+- Ham görüntü yolları büyük/küçük harfe duyarlı kontrol edilir (Kaggle Linux'ta çalışır).
 CLI: scripts/finetune.py. Test değerlendirmesi: scripts/evaluate_holdout.py --finetuned.
 """
 from __future__ import annotations
 
 import copy
+import os
 import random
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
+import pandas as pd
 import timm
 import torch
 from torch import nn
+from sklearn.model_selection import StratifiedGroupKFold
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 
 from . import config
+from .data import forbid_splits, load_split
 from .features import build_transform, download_backbone_weights, load_image
 from .metrics import compute_metrics
 
@@ -28,6 +36,9 @@ ARCH = "efficientnet_b0_finetune"
 ROTATION_DEGREES = 15
 # Döndürmede açılan köşeler açık gri ile doldurulur (veri setindeki zeminlerin çoğu açık renk).
 ROTATION_FILL = (235, 235, 235)
+# İç doğrulama: train'in gruplu 7 katından biri (1/7 ≈ %14). Seed tüm eğitim seed'lerinde sabit.
+INNER_SPLITS = 7
+INNER_SEED = config.SEED
 
 
 # --- Model --------------------------------------------------------------------------
@@ -60,6 +71,62 @@ def param_groups(model: nn.Module, lr_head: float, lr_backbone: float, weight_de
 
 
 # --- Veri ---------------------------------------------------------------------------
+def load_index(split: str) -> pd.DataFrame:
+    """Fine-tune'un tek bölme okuyucusu (yalnızca index tablosu). Test her zaman yasaktır."""
+    with forbid_splits("test"):
+        return load_split(split)[2]
+
+
+def inner_split(index: pd.DataFrame, n_splits: int = INNER_SPLITS, seed: int = INNER_SEED
+                ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Train'i (eğitim, iç doğrulama) diye böler: StratifiedGroupKFold(group_id)'un ilk katı.
+
+    Küçük alt kümelerde (hızlı deneme) kat sayısı grup sayısına ve en kalabalık sınıfın üye sayısına
+    indirilir (sklearn kısıtı); gerçek train'de (yüzlerce grup) hep INNER_SPLITS kullanılır.
+    """
+    n_groups = index["group_id"].nunique()
+    n_splits = min(n_splits, n_groups, int(index["label_id"].value_counts().max()))
+    if n_splits < 2:
+        raise ValueError(f"İç doğrulama için en az 2 grup gerekli, {n_groups} var.")
+    sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    fit_pos, es_pos = next(sgkf.split(np.zeros(len(index)), index["label_id"], index["group_id"]))
+    fit, es = index.iloc[fit_pos].reset_index(drop=True), index.iloc[es_pos].reset_index(drop=True)
+    if set(fit["group_id"]) & set(es["group_id"]):
+        raise AssertionError("İç doğrulama grupları eğitimle kesişiyor.")
+    return fit, es
+
+
+def missing_raw_paths(paths, raw_dir: Path | None = None) -> list[str]:
+    """Bulunamayan görüntü yolları; her parça klasör listesinde BİREBİR aranır.
+
+    Windows'ta Path.exists() büyük/küçük harfe duyarsızdır; Kaggle (Linux) duyarlıdır. Bu kontrol
+    iki sistemde de aynı sonucu verir.
+    """
+    raw_dir = Path(raw_dir or config.RAW_DIR)
+    listings: dict[Path, set[str] | None] = {}
+
+    def names(folder: Path) -> set[str] | None:
+        if folder not in listings:
+            try:
+                listings[folder] = set(os.listdir(folder))
+            except OSError:
+                listings[folder] = None
+        return listings[folder]
+
+    missing = []
+    for rel in paths:
+        folder, found = raw_dir, True
+        for part in PurePosixPath(str(rel).replace("\\", "/")).parts:
+            entries = names(folder)
+            if entries is None or part not in entries:
+                found = False
+                break
+            folder = folder / part
+        if not found:
+            missing.append(str(rel))
+    return missing
+
+
 def train_transform() -> transforms.Compose:
     """Eğitim augmentation'ı + features.build_transform ile aynı boyutlandırma/normalizasyon."""
     return transforms.Compose([
@@ -132,8 +199,8 @@ def predict_proba(model: nn.Module, loader: DataLoader, device) -> np.ndarray:
 def train(
     model: nn.Module,
     train_loader: DataLoader,
-    val_loader: DataLoader | None,
-    y_val: np.ndarray | None,
+    es_loader: DataLoader | None,
+    y_es: np.ndarray | None,
     device,
     epochs: int,
     lr_head: float,
@@ -143,10 +210,11 @@ def train(
     weights: torch.Tensor | None = None,
     log=print,
 ) -> tuple[nn.Module, list[dict], int]:
-    """Eğitir; val verilirse her epoch macro-F1 ölçer ve erken durdurur.
+    """Eğitir; es_loader (iç doğrulama, train'den) verilirse her epoch macro-F1 ölçer ve erken durdurur.
 
     Dönen: (en iyi ağırlıklı model, epoch geçmişi, en iyi epoch [1'den]).
-    val yoksa (train+val ile yeniden eğitim) tam `epochs` kadar eğitilir, son epoch döner.
+    es_loader yoksa (train+val ile yeniden eğitim) tam `epochs` kadar eğitilir, son epoch döner.
+    VAL bölmesi buraya verilmemeli: val yalnızca eğitimden sonra, karşılaştırma için ölçülür.
     """
     model.to(device)
     criterion = nn.CrossEntropyLoss(weight=weights.to(device) if weights is not None else None)
@@ -171,21 +239,22 @@ def train(
         scheduler.step()
         row = {"epoch": epoch, "train_loss": total / max(n, 1), "seconds": round(time.perf_counter() - start, 1)}
 
-        if val_loader is not None:
-            proba = predict_proba(model, val_loader, device)
-            row["val_loss"] = float(nn.functional.nll_loss(torch.log(torch.tensor(proba).clamp_min(1e-12)),
-                                                           torch.tensor(y_val)).item())
-            row["val_f1_macro"] = compute_metrics(y_val, proba.argmax(1), proba)["f1_macro"]
-            if row["val_f1_macro"] > best_f1:
-                best_f1, best_epoch, waited = row["val_f1_macro"], epoch, 0
+        if es_loader is not None:
+            proba = predict_proba(model, es_loader, device)
+            row["inner_loss"] = float(nn.functional.nll_loss(torch.log(torch.tensor(proba).clamp_min(1e-12)),
+                                                             torch.tensor(y_es)).item())
+            # Yalnızca macro-F1 gerekir; olasılık verilmez ki küçük iç kümede eksik sınıf ROC-AUC'u bozmasın.
+            row["inner_f1_macro"] = compute_metrics(y_es, proba.argmax(1))["f1_macro"]
+            if row["inner_f1_macro"] > best_f1:
+                best_f1, best_epoch, waited = row["inner_f1_macro"], epoch, 0
                 best_state = copy.deepcopy({k: v.detach().cpu() for k, v in model.state_dict().items()})
             else:
                 waited += 1
         history.append(row)
         log(f"  epoch {epoch}/{epochs} | " + " | ".join(f"{k} {v:.4f}" if isinstance(v, float) else f"{k} {v}"
                                                          for k, v in row.items() if k != "epoch"))
-        if val_loader is not None and patience is not None and waited >= patience:
-            log(f"  erken durdurma: {patience} epoch boyunca val macro-F1 iyileşmedi")
+        if es_loader is not None and patience is not None and waited >= patience:
+            log(f"  erken durdurma: {patience} epoch boyunca iç doğrulama macro-F1 iyileşmedi")
             break
 
     if best_state is not None:

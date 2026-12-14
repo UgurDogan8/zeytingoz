@@ -221,8 +221,12 @@ python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.00
 ### Fine-tune (Kaggle GPU) ve val karşılaştırması
 
 `scripts/finetune.py` EfficientNet-B0'ın son blok(lar)ını ve başlığını ham görüntülerden eğitir:
-yalnızca **train** görüntüleri, **val** ile erken durdurma (macro-F1), augmentation yalnızca
-eğitimde (yatay/dikey çevirme, ±15° döndürme, renk değişimi). Test kullanılmaz.
+yalnızca **train** görüntüleri; erken durdurma ve en iyi epoch, train içinden ayrılan **gruplu iç
+doğrulama** kümesiyle (`StratifiedGroupKFold(group_id)` 7 katın ilki ≈ %14, seed 42) seçilir.
+**Val** eğitimde hiç görülmez, eğitim bitince bir kez ölçülür; böylece `compare_on_val.py`'deki
+karşılaştırma dondurulmuş modellerle aynı koşuldadır. Augmentation yalnızca eğitimde (yatay/dikey
+çevirme, ±15° döndürme, renk değişimi). Script `forbid_splits("test")` altında çalışır; train ve
+val'deki tüm ham görüntü yolları büyük/küçük harfe duyarlı kontrol edilir (Kaggle Linux).
 ```bash
 python scripts/finetune.py --seeds 42 43 44                          # GPU; her seed ayrı klasör
 python scripts/finetune.py --subset 12 --epochs 1 --device cpu       # CPU'da hızlı deneme
@@ -234,8 +238,8 @@ python scripts/evaluate_holdout.py --finetuned models/finetune/effb0_u2_trainval
 Çıktılar: `results/finetune/<çalıştırma>/seed<s>/` (`history.csv`, `val_metrics.json`, `config.json`),
 ağırlıklar `models/finetune/`. Holdout, başka bir bölme dosyasıyla eğitilmiş ya da train+val ile
 yeniden eğitilmemiş ağırlıkları reddeder. Kaggle'da çalıştırmak için
-`notebooks/kaggle_finetune.ipynb` (başındaki hesap / internet / GPU / Secrets talimatlarına bakın;
-repo erişimi `GITHUB_TOKEN` Kaggle secret'ıyla, notebook'ta token yok).
+`notebooks/kaggle_finetune.ipynb` (başındaki hesap / internet / GPU talimatlarına bakın; repo
+herkese açık, token ya da Kaggle secret'ı gerekmez).
 
 **Öğrenme ve doğrulama eğrileri** yalnızca train bölmesinde, aramalarla aynı 5 gruplu katla:
 ```bash

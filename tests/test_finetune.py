@@ -45,19 +45,38 @@ def test_balanced_subset_keeps_columns_and_balances():
 def test_finetune_seeds_refit_compare_and_holdout(dev_split, monkeypatch, capsys):
     script = load_script("finetune")
     requested = []
-    real = script.load_split
-    monkeypatch.setattr(script, "load_split", lambda s, *a, **k: requested.append(s) or real(s, *a, **k))
+    real = ft.load_split
+
+    def spy(split, *a, **k):
+        requested.append(split)
+        with pytest.raises(PermissionError):  # her okumada test yasak
+            real("test")
+        return real(split, *a, **k)
+
+    monkeypatch.setattr(ft, "load_split", spy)
+    seen_es = []
+    real_train = ft.train
+    monkeypatch.setattr(ft, "train", lambda m, tl, el, y_es, *a, **k: seen_es.append(
+        (set(tl.dataset.paths), None if el is None else set(el.dataset.paths))) or real_train(m, tl, el, y_es, *a, **k))
 
     reports = script.main(FAST + ["--seeds", "42", "43", "--run-name", "t"])
-    assert "test" not in requested  # test bölmesi hiç yüklenmedi
+    assert set(requested) == {"train", "val"}  # test bölmesi hiç yüklenmedi
     assert [r["seed"] for r in reports] == [42, 43]
+    # erken durdurma kümesi train'den gelir, val yolları eğitime/erken durdurmaya hiç girmez
+    val_paths = set(ft.load_index("val")["path"])
+    train_paths = set(ft.load_index("train")["path"])
+    for fit_paths, es_paths in seen_es:
+        assert es_paths and es_paths <= train_paths and fit_paths <= train_paths
+        assert not (fit_paths | es_paths) & val_paths and not fit_paths & es_paths
     run_dir = config.output_dir("finetune", "t")
     for seed in (42, 43):
         d = run_dir / f"seed{seed}"
         hist = pd.read_csv(d / "history.csv")
-        assert {"train_loss", "val_loss", "val_f1_macro"} <= set(hist.columns)
+        assert {"train_loss", "inner_loss", "inner_f1_macro"} <= set(hist.columns)
+        assert not {"val_loss", "val_f1_macro"} & set(hist.columns)  # val epoch'larda ölçülmez
         vm = json.loads((d / "val_metrics.json").read_text(encoding="utf-8"))
         assert 1 <= vm["best_epoch"] <= 2 and "f1_macro" in vm["metrics"]
+        assert vm["n_inner"] >= 1 and "iç doğrulama" in vm["early_stopping"]
         assert (config.MODELS_DIR / "dev_finetune" / f"t_seed{seed}.pt").exists()
 
     # train+val yeniden eğitim: epoch = en iyi epoch'ların medyanı (yukarı)
@@ -66,6 +85,7 @@ def test_finetune_seeds_refit_compare_and_holdout(dev_split, monkeypatch, capsys
     model, meta = ft.load_checkpoint(path)
     assert meta["refit"] and meta["epochs"] == int(np.ceil(np.median(best))) and meta["best_epochs"] == best
     assert "test" not in requested
+    assert len(seen_es) == 3 and seen_es[-1][1] is None  # refit: erken durdurma kümesi yok (train+val, sabit epoch)
 
     # aynı val'de karşılaştırma; test yüklenmez
     cmp = load_script("compare_on_val")
@@ -110,3 +130,60 @@ def test_holdout_rejects_weights_from_another_split(dev_split, tmp_path, monkeyp
 def test_holdout_finetuned_excludes_model_args(dev_split, tmp_path):
     with pytest.raises(SystemExit):
         load_script("evaluate_holdout").main(["--finetuned", str(tmp_path / "w.pt"), "--model", "logreg"])
+
+
+# --- İç doğrulama ve ham yol kontrolü -------------------------------------------------
+def _index(n_groups=40, per_group=2):
+    rows = [{"md5": f"m{g}_{k}", "path": f"p{g}_{k}.jpg", "label_id": g % 3, "group_id": g}
+            for g in range(n_groups) for k in range(per_group)]
+    return pd.DataFrame(rows)
+
+
+def test_inner_split_is_grouped_stratified_deterministic_and_about_15_percent():
+    idx = _index()
+    fit, es = ft.inner_split(idx)
+    assert not set(fit["group_id"]) & set(es["group_id"])
+    assert len(fit) + len(es) == len(idx) and 0.10 <= len(es) / len(idx) <= 0.20
+    assert set(es["label_id"]) == {0, 1, 2}
+    fit2, es2 = ft.inner_split(idx)
+    assert es["md5"].tolist() == es2["md5"].tolist()  # seed sabit
+
+
+def test_inner_split_small_subset_and_too_few_groups():
+    fit, es = ft.inner_split(_index(n_groups=4, per_group=1))  # sınıf başına en fazla 2 -> 2 kat
+    assert len(es) >= 1 and len(fit) >= 1 and len(fit) + len(es) == 4
+    with pytest.raises(ValueError, match="en az 2 grup"):
+        ft.inner_split(_index(n_groups=1))
+
+
+def test_missing_raw_paths_is_case_sensitive_on_every_os(tmp_path):
+    (tmp_path / "Train1" / "Healthy").mkdir(parents=True)
+    (tmp_path / "Train1" / "Healthy" / "A1.jpg").write_bytes(b"x")
+    paths = ["Train1/Healthy/A1.jpg", "train1/Healthy/A1.jpg", "Train1/healthy/A1.jpg",
+             "Train1/Healthy/a1.jpg", "Train1/Healthy/yok.jpg", "Yok/x.jpg"]
+    assert ft.missing_raw_paths(paths, tmp_path) == paths[1:]
+
+
+def test_load_index_forbids_test_even_when_called_directly():
+    from zeytingoz import data
+
+    real = data.load_split
+    calls = []
+
+    def spy(split, *a, **k):
+        calls.append(split)
+        if split == "train":
+            with pytest.raises(PermissionError):
+                real("test")
+        return real(split, *a, **k)
+
+    import zeytingoz.finetune as module
+    original = module.load_split
+    module.load_split = spy
+    try:
+        assert len(ft.load_index("train")) > 0
+        with pytest.raises(PermissionError):
+            ft.load_index("test")
+    finally:
+        module.load_split = original
+    assert calls[0] == "train"

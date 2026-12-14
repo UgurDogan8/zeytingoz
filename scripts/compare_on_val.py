@@ -6,7 +6,8 @@ seçilen TEK model değerlendirilir (scripts/evaluate_holdout.py).
 - Dondurulmuş: verilen model + parametreler TRAIN embedding'leriyle eğitilir, VAL'de ölçülür;
   her seed için (modelin kendi rastgeleliği, ör. rf/mlp) ayrı. --frozen birden çok kez verilebilir.
 - Fine-tune: results/finetune/<çalıştırma>/seed*/val_metrics.json dosyaları okunur
-  (finetune.py aynı val bölmesinde ölçer).
+  (finetune.py aynı val bölmesinde, eğitim bittikten sonra bir kez ölçer; erken durdurma train içinden
+  gruplu iç doğrulamayla yapıldığı için val iki yaklaşımda da seçimde kullanılmamıştır).
 Tüm metrikler seed'ler üzerinden ortalama ± std. Çıktı: results/comparison/val_comparison.csv ve .md
 (geçici bölmede results/dev/comparison/).
 
