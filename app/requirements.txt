@@ -7,9 +7,12 @@
 # verilir (PyTorch CPU index'i --extra-index-url ile eklenirse uv, requests gibi paketleri de
 # o index'ten çözmeye çalışıp başarısız oluyor). Deploy ayarlarında Python 3.12 seçilmeli.
 #
+# torchvision de aynı CPU kaynağından gelmeli: PyPI'daki Linux paketi CUDA'lı torch için
+# derlendiğinden CPU torch ile C eklentisi yüklenemiyor ve "torchvision::nms" kaydı çöküyor.
+#
 # scikit-learn sürümü model paketini üreten sürümle aynı olmalı (joblib/pickle uyumu).
 torch @ https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchvision==0.29.2
+torchvision @ https://download.pytorch.org/whl/cpu/torchvision-0.29.2%2Bcpu-py3-none-manylinux_2_28_x86_64.whl
 timm==1.0.31
 numpy==2.5.5
 pandas==3.1.2
