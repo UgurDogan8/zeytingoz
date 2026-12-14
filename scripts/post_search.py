@@ -10,14 +10,19 @@
 3. scripts/calibrate_threshold.py  --model --params
 
 Model ve parametreler elle verilir; "en iyi" model otomatik seçilmez (ekip kararı).
+--steps ile adımlar seçilebilir: öğrenme eğrisi ve kalibrasyon model seçiminden sonra, yalnızca
+seçilen model için çalıştırılır; o zamana kadar `--steps analyze_optuna` yeterlidir ve
+--model / --params gerekmez. Val'e dokunan adım (calibrate_threshold) seçilmemişse val de yasaklanır.
 Adımlar aynı süreçte, her script'in kendi main(argv)'siyle çalışır. Bir adım hata verirse
-durulur. Tüm adımlar data.forbid_splits("test") içinde çalışır: bir adım test bölmesini
-yüklemeye kalkarsa hata verir. Sonunda her adımın süresi ve yazdığı dosyalar özetlenir.
+durulur. Tüm adımlar data.forbid_splits("test") içinde çalışır (val de, seçilen adımlar ona
+ihtiyaç duymuyorsa): bir adım yasak bölmeyi yüklemeye kalkarsa hata verir. Sonunda her
+adımın süresi ve yazdığı dosyalar özetlenir.
 
 Geçici bölmede (ZEYTINGOZ_SPLITS_PATH) results/smoke/ kontrol edilir; --max-trials yalnızca
 orada kullanılabilir (run_search.py --max-trials ile yapılan smoke aramalar için).
 
 Kullanım:
+    python scripts/post_search.py --steps analyze_optuna
     python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run
     python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --n-jobs 5
 """
@@ -45,6 +50,13 @@ from zeytingoz.utils import get_logger  # noqa: E402
 log = get_logger()
 SCRIPTS_DIR = Path(__file__).resolve().parent
 STEP_NAMES = ["analyze_optuna", "learning_curves", "calibrate_threshold"]
+MODEL_STEPS = {"learning_curves", "calibrate_threshold"}  # --model ve --params ister
+VAL_STEPS = {"calibrate_threshold"}  # val bölmesini yükler
+
+
+def forbidden_splits(steps: list[str]) -> tuple[str, ...]:
+    """Adımlar çalışırken yasak bölmeler: test her zaman, val de hiçbir adım ona ihtiyaç duymuyorsa."""
+    return ("test",) if VAL_STEPS & set(steps) else ("val", "test")
 
 
 # --- 0. Kontrol --------------------------------------------------------------------
@@ -73,11 +85,11 @@ class StepResult:
 
 
 def step_argv(name: str, args: argparse.Namespace, base: Path) -> list[str]:
-    model_args = ["--model", args.model, "--params", json.dumps(args.params, ensure_ascii=False)]
     if name == "analyze_optuna":
         figures_root = config.RESULTS_DIR if base == config.RESULTS_DIR / "hpo" else base
         return ["--models", *args.models, "--db", str(base / "bayes" / "optuna.db"),
                 "--out-dir", str(figures_root / "figures" / "optuna")]
+    model_args = ["--model", args.model, "--params", json.dumps(args.params, ensure_ascii=False)]
     if name == "learning_curves":
         return [*model_args, "--sizes", str(args.sizes), "--n-values", str(args.n_values), "--n-jobs", str(args.n_jobs)]
     if name == "calibrate_threshold":
@@ -138,9 +150,11 @@ def print_plan(base: Path, args: argparse.Namespace, dev: bool) -> None:
         seeds = method_seeds(method)
         total = sum(n for (me, _, _), n in expected.items() if me == method)
         print(f"   {method:6s}: {len(args.models)} model x {len(seeds)} seed {seeds} = {total} deneme")
-    for i, name in enumerate(STEP_NAMES, 1):
+    for i, name in enumerate(args.steps, 1):
         print(f"{i}. {_command(name, step_argv(name, args, base))}")
-    print('\nTüm adımlar data.forbid_splits("test") içinde: test bölmesi hiçbir adımda yüklenmez.')
+    banned = forbidden_splits(args.steps)
+    print(f"\nTüm adımlar data.forbid_splits({', '.join(map(repr, banned))}) içinde: "
+          f"{' ve '.join(banned)} bölmesi hiçbir adımda yüklenmez.")
 
 
 def print_summary(results: list[StepResult]) -> None:
@@ -157,9 +171,11 @@ def print_summary(results: list[StepResult]) -> None:
 
 def main(argv: list[str] | None = None) -> list[StepResult]:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True, choices=MODEL_NAMES,
+    parser.add_argument("--steps", nargs="+", default=STEP_NAMES, choices=STEP_NAMES,
+                        help="Çalışacak adımlar (sıra korunur; varsayılan: hepsi)")
+    parser.add_argument("--model", choices=MODEL_NAMES,
                         help="Öğrenme eğrisi ve kalibrasyonun modeli (ekip kararı; otomatik seçilmez)")
-    parser.add_argument("--params", required=True, type=json.loads,
+    parser.add_argument("--params", type=json.loads,
                         help="Modelin hiperparametreleri (JSON), ör. '{\"C\": 10}'")
     parser.add_argument("--models", nargs="+", default=MODEL_NAMES, choices=MODEL_NAMES,
                         help="Kontrol edilecek ve Optuna analizine girecek modeller (varsayılan: hepsi)")
@@ -173,7 +189,11 @@ def main(argv: list[str] | None = None) -> list[StepResult]:
     parser.add_argument("--target", type=float, default=0.97, help="calibrate_threshold.py --target")
     parser.add_argument("--dry-run", action="store_true", help="Yalnızca neyin hangi sırayla çalışacağını göster")
     args = parser.parse_args(argv)
-    if not isinstance(args.params, dict):
+    args.steps = [s for s in STEP_NAMES if s in args.steps]
+    needs_model = MODEL_STEPS & set(args.steps)
+    if needs_model and (args.model is None or args.params is None):
+        parser.error(f"{', '.join(sorted(needs_model))} için --model ve --params gerekli.")
+    if args.params is not None and not isinstance(args.params, dict):
         parser.error("--params bir JSON nesnesi olmalı, ör. '{\"C\": 10}'")
 
     dev = config.using_dev_split()
@@ -195,8 +215,8 @@ def main(argv: list[str] | None = None) -> list[StepResult]:
              f"{' [GEÇİCİ bölme]' if dev else ''}")
 
     results: list[StepResult] = []
-    with forbid_splits("test"):
-        for name in STEP_NAMES:
+    with forbid_splits(*forbidden_splits(args.steps)):
+        for name in args.steps:
             argv_step = step_argv(name, args, base)
             log.info(f"--- {name}: {_command(name, argv_step)}")
             results.append(run_step(name, argv_step))

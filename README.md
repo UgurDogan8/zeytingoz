@@ -174,7 +174,10 @@ yöntem/model/seed'in eksik olduğunu yazıp durur. Kontrol geçerse sırayla
 verirse durur ve sonunda her adımın süresini ve yazdığı dosyaları özetler. Model ve
 parametreler **elle** verilir; en iyi model otomatik seçilmez. Test bölmesi hiçbir adımda
 yüklenmez (`data.forbid_splits("test")`; yüklemeye kalkan adım hata verir).
+Öğrenme eğrisi ve kalibrasyon model seçiminden sonra yalnızca seçilen model için çalışır; o zamana
+kadar `--steps analyze_optuna` yeterlidir (`--model/--params` gerekmez, val de yasaklanır).
 ```powershell
+python scripts/post_search.py --steps analyze_optuna                                         # kontrol + Optuna grafikleri
 python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run   # sırayı göster
 python scripts/post_search.py --model svm --params '{"C": 10, "gamma": 0.0005}' --n-jobs 5
 ```
@@ -198,6 +201,10 @@ Remove-Item Env:ZEYTINGOZ_SPLITS_PATH                  # gerçek bölmeye dön
 1. Aramalar ve model seçimi yalnızca **train** (gruplu CV) ve **val** üzerinde yapılır.
 2. "Dondurulmuş mu, fine-tune mu?" kararı **val** üzerinde verilir: `scripts/compare_on_val.py`
    iki yaklaşımı aynı val bölmesinde, aynı metriklerle ve seed ortalaması ± std ile yan yana koyar.
+   `--best-of` her model için üç yöntemin tüm denemeleri içinden train-CV macro-F1'i en yüksek
+   konfigürasyonu seçer (val seçimde kullanılmaz). Tabloda sınıf bazlı duyarlılık / özgüllük,
+   eğitim süresi ve CPU'da görüntü başına uçtan uca çıkarım süresi de var:
+   `results/model_selection/val_comparison.{csv,md}`.
 3. Testte **yalnızca seçilen TEK model** değerlendirilir. Dondurulmuş model seçildiyse
    `--model/--params` (ve kalibrasyon yöntemi), fine-tune seçildiyse train+val ile yeniden
    eğitilmiş ağırlıklarla `--finetuned`. İki yol da aynı tek kullanım korumasına ve aynı log'a
@@ -230,7 +237,7 @@ val'deki tüm ham görüntü yolları büyük/küçük harfe duyarlı kontrol ed
 ```bash
 python scripts/finetune.py --seeds 42 43 44                          # GPU; her seed ayrı klasör
 python scripts/finetune.py --subset 12 --epochs 1 --device cpu       # CPU'da hızlı deneme
-python scripts/compare_on_val.py --frozen svm '{"C": 10, "gamma": 0.0005}' --runs effb0_u2
+python scripts/compare_on_val.py --best-of mlp logreg svm --runs effb0_u2
 # fine-tune seçilirse:
 python scripts/finetune.py --refit-trainval --from-run effb0_u2      # epoch = seed'lerin en iyi epoch medyanı
 python scripts/evaluate_holdout.py --finetuned models/finetune/effb0_u2_trainval.pt --dry-run

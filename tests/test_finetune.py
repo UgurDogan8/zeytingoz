@@ -92,10 +92,15 @@ def test_finetune_seeds_refit_compare_and_holdout(dev_split, monkeypatch, capsys
     cmp_requested = []
     cmp_real = cmp.load_split
     monkeypatch.setattr(cmp, "load_split", lambda s, *a, **k: cmp_requested.append(s) or cmp_real(s, *a, **k))
-    table = cmp.main(["--frozen", "logreg", '{"C": 0.01}', "--runs", "t", "--seeds", "42", "43"])
+    table = cmp.main(["--frozen", "logreg", '{"C": 0.01}', "--runs", "t", "--seeds", "42", "43",
+                      "--timing-images", "2", "--warmup", "1"])
     assert cmp_requested == ["train", "val"]
     assert list(table["approach"]) == ["Dondurulmuş", "Fine-tune"] and (table["n_seeds"] == 2).all()
-    assert (config.output_dir("comparison") / "val_comparison.md").exists()
+    assert (table["infer_ms_per_image_mean"] > 0).all() and (table["train_seconds_mean"] > 0).all()
+    for cls in config.CLASSES:  # sınıf bazlı duyarlılık ve özgüllük her satırda
+        assert table[[f"recall_{cls}_mean", f"specificity_{cls}_mean"]].notna().all().all()
+    out = config.output_dir("model_selection")
+    assert (out / "val_comparison.md").exists() and (out / "val_comparison_per_seed.csv").exists()
 
     # holdout: aynı tek kullanım koruması (fine-tune için istisna yok)
     holdout = load_script("evaluate_holdout")

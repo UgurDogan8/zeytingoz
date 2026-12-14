@@ -146,3 +146,55 @@ def test_step_loading_test_split_stops_pipeline(post, smoke_results, monkeypatch
         post.main([*MODEL, *SMOKE])
     out = capsys.readouterr().out
     assert "PermissionError" in out and "calibrate_threshold" not in out  # sonraki adım çalışmadı
+
+
+def test_steps_analyze_only_needs_no_model_and_forbids_val(post, smoke_results, monkeypatch):
+    requested = []
+    real_load_split = data.load_split
+    spy = lambda s, *a, **k: requested.append(s) or real_load_split(s, *a, **k)  # noqa: E731
+    monkeypatch.setattr(data, "load_split", spy)
+    monkeypatch.setattr(post, "load_split", spy)  # kontrol adımı (bilimsel hash için train)
+    results = post.main(["--steps", "analyze_optuna", *SMOKE])
+    assert [r.name for r in results] == ["analyze_optuna"] and results[0].ok
+    assert set(requested) == {"train"}  # kontrol train'i okur; val ve test hiç istenmez
+    assert post.forbidden_splits(["analyze_optuna", "learning_curves"]) == ("val", "test")
+    assert post.forbidden_splits(post.STEP_NAMES) == ("test",)
+
+
+def test_model_steps_require_model_and_params(post, dev_split, capsys):
+    with pytest.raises(SystemExit):
+        post.main(["--steps", "learning_curves", *SMOKE, "--dry-run"])
+    assert "--model ve --params gerekli" in capsys.readouterr().err
+    assert post.main(["--steps", "analyze_optuna", *SMOKE, "--dry-run"]) == []
+
+
+def test_compare_best_of_picks_highest_train_cv_and_never_loads_test(smoke_results, monkeypatch):
+    cmp = load_script("compare_on_val")
+    requested = []
+    real_load_split = cmp.load_split
+    monkeypatch.setattr(cmp, "load_split", lambda s, *a, **k: requested.append(s) or real_load_split(s, *a, **k))
+    table = cmp.main(["--best-of", "logreg", "--max-trials", "2", "--no-finetune", "--timing-images", "0"])
+
+    rows = pd.concat(pd.read_csv(smoke_results / m / f"{m}_results.csv").assign(method=m) for m in search.METHODS)
+    best = rows["f1_macro_mean"].max()
+    row = table.iloc[0]
+    method, _, seed, _, trial = row["source"].split()
+    chosen = rows[(rows["method"] == method) & (rows["seed"] == int(seed)) & (rows["trial"] == int(trial))]
+    assert len(chosen) == 1 and chosen["f1_macro_mean"].iloc[0] == pytest.approx(best)
+    assert row["cv_f1_macro_mean"] == pytest.approx(best) and row["n_seeds"] == 1
+    assert "test" not in requested and set(requested) == {"train", "val"}
+    assert (config.output_dir("model_selection") / "val_comparison.csv").exists()
+
+
+def test_compare_best_of_refuses_incomplete_search(smoke_results):
+    cmp = load_script("compare_on_val")
+    (smoke_results / "grid" / "grid_results.csv").unlink()
+    with pytest.raises(SystemExit, match="eksik veya tutarsız"):
+        cmp.main(["--best-of", "logreg", "--max-trials", "2", "--no-finetune", "--timing-images", "0"])
+
+
+def test_compare_max_trials_refused_on_real_split(tmp_path, monkeypatch):
+    cmp = load_script("compare_on_val")
+    monkeypatch.setattr(config, "SPLITS_PATH", config.DEFAULT_SPLITS_PATH)
+    with pytest.raises(SystemExit, match="yalnızca geçici bölmede"):
+        cmp.main(["--best-of", "logreg", "--max-trials", "2"])
