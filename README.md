@@ -240,6 +240,8 @@ ağırlıklar `models/finetune/`. Holdout, başka bir bölme dosyasıyla eğitil
 yeniden eğitilmemiş ağırlıkları reddeder. Kaggle'da çalıştırmak için
 `notebooks/kaggle_finetune.ipynb` (başındaki hesap / internet / GPU talimatlarına bakın; repo
 herkese açık, token ya da Kaggle secret'ı gerekmez).
+Kaggle'da çalıştırmak için kendi hesabınızla `kaggle kernels init -p notebooks` ile metadata oluşturun
+(GPU ve internet açık).
 
 **Öğrenme ve doğrulama eğrileri** yalnızca train bölmesinde, aramalarla aynı 5 gruplu katla:
 ```bash
