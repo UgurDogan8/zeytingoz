@@ -1,28 +1,37 @@
 """Holdout testi: seçilen modeli train+val ile yeniden eğitir, test bölmesinde BİR KEZ değerlendirir.
 
 Test seti yalnızca bir kez kullanılır. Bunu kanıtlamak için:
-- Her çalıştırma tarih, model, parametreler, git commit'i ve bölme dosyasının özetiyle
-  results/holdout_log.csv'ye eklenir (bu dosya repoya girer).
+- Test yüklenmeden ÖNCE results/holdout_log.csv'ye "başladı" satırı yazılır; çalıştırma bitince
+  aynı satır sonuçlarla "tamamlandı" olur. Yarıda kesilen bir çalıştırma da kullanım sayılır.
 - results/holdout/ varsa ya da log'da kayıt varsa script, --force verilmedikçe çalışmaz ve
   testin daha önce ne zaman kullanıldığını gösterir.
-- --dry-run neyin çalışacağını gösterir; test setini değerlendirmez, log'a yazmaz.
+- --dry-run neyin çalışacağını gösterir. Test bölmesinin etiketleri, embedding'leri ve tahminleri
+  YÜKLENMEZ (forbid_splits("test")); yalnızca splits.csv'deki md5'ler ve index'teki group_id'ler
+  okunur (sayı ve train/val ile kesişim denetimi için). Log'a yazmaz.
+
+Ön kayıt (docs/holdout_preregistration.md, results/final/preregistration.json):
+- Gerçek bölmede zorunludur. Model, parametreler, embedding/index/splits dosyaları, OOD ve çekimser
+  kalma eşiği dosyaları ve değerlendirme kodu ön kayıttaki sha256'larla birebir aynı olmalı;
+  değilse script çalışmaz (--dry-run uyuşmazlıkları listeler).
+- Sabit eşikler ve bootstrap ayarları ön kayıttan okunur; komut satırından değiştirilemez.
 
 Gerçek holdout testi, model seçim kararından sonra açık --model ve --params ile yapılır.
 --from-results (arama sonuçlarından en iyisini seçmek) yalnızca GEÇİCİ bölmede, deneme içindir.
 Geçici bölmede (ZEYTINGOZ_SPLITS_PATH) tüm çıktılar results/dev/ altına yazılır (git dışı).
 
 Çıktılar (results/holdout/):
-    metrics.json            tüm metrikler + sınıf bazlı rapor
+    metrics.json            tüm metrikler + sınıf bazlı rapor + ön kayıtlı metrikler ve güven aralıkları
+    bootstrap_ci.csv        ön kayıtlı her skaler: nokta tahmini, group_id bootstrap %95 GA
     confusion_matrix.png    sayı ve normalize (satır = gerçek sınıf)
     roc_curves.png          sınıf başına ROC (bire karşı hepsi)
-    test_predictions.csv    md5, path, y_true, y_pred, sınıf adları, olasılıklar (hata analizi için)
+    test_predictions.csv    md5, path, group_id, y_true, y_pred, olasılıklar, güven, cevap verildi mi,
+                            OOD skoru ve kararı (hata analizi için)
 Ayrıca model paketi: models/final_<model>.joblib (geçici bölmede models/dev_holdout_<model>.joblib).
---calibration ile paket, calibrate_threshold.py'nin seçtiği kalibrasyonla (train+val gruplu katları) kurulur;
-uygulamadaki çekimser kalma eşiği o kalibre olasılıklara göre seçildiği için ikisi aynı olmalı.
+--calibration ile paket, calibrate_threshold.py'nin seçtiği kalibrasyonla (train+val gruplu katları) kurulur.
+Final lojistik regresyonda kalibrasyon yoktur (ön kayıt); --calibration verilmez.
 
 Kullanım:
-    python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run
-    python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}'
+    python scripts/evaluate_holdout.py --model logreg --params '{"C": 0.03815823389432584, "class_weight": null}' --dry-run
 """
 from __future__ import annotations
 
@@ -41,11 +50,13 @@ from sklearn.metrics import auc, confusion_matrix, roc_curve
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from zeytingoz import config  # noqa: E402
-from zeytingoz.data import load_split  # noqa: E402
+from zeytingoz import holdout as H  # noqa: E402
+from zeytingoz.data import forbid_splits, load_split  # noqa: E402
 from zeytingoz.inference import save_bundle  # noqa: E402
 from zeytingoz.metrics import compute_metrics, per_class_report  # noqa: E402
 from zeytingoz.models import CALIBRATION_METHODS, MODEL_LABELS, MODEL_NAMES, build_model, group_fit_params  # noqa: E402
 from zeytingoz.objective import cv_folds  # noqa: E402
+from zeytingoz.ood import K as OOD_K, OODDetector  # noqa: E402
 from zeytingoz.plotting import SEQUENTIAL_CMAP, TEXT, TEXT_2, legend, save, style_axes  # noqa: E402
 from zeytingoz.analysis import load_search_results  # noqa: E402
 from zeytingoz.utils import set_seed  # noqa: E402
@@ -53,7 +64,8 @@ from zeytingoz.utils import set_seed  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402  (plotting Agg arka ucunu ayarladıktan sonra)
 
 LOG_COLUMNS = ["timestamp", "model", "params", "calibration", "git_commit", "git_dirty", "split_file", "split_md5",
-               "n_trainval", "n_test", "f1_macro", "forced", "dev_split"]
+               "n_trainval", "n_test", "f1_macro", "forced", "dev_split", "status", "preregistration_sha256"]
+STARTED, COMPLETED = "başladı", "tamamlandı"
 
 
 # --- Yardımcılar ---------------------------------------------------------------------
@@ -90,8 +102,80 @@ def previous_uses(log_path: Path) -> pd.DataFrame:
 def describe_uses(uses: pd.DataFrame) -> str:
     return "\n".join(
         f"  - {r.timestamp} | {r.model} {r.params} | commit {str(r.git_commit)[:10]} | macro-F1 {r.f1_macro:.4f}"
+        f" | {getattr(r, 'status', COMPLETED)}"
         for r in uses.itertuples()
     )
+
+
+def write_log(uses: pd.DataFrame, row: dict, log_path: Path) -> None:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat([uses, pd.DataFrame([row])], ignore_index=True).reindex(columns=LOG_COLUMNS).to_csv(log_path, index=False)
+
+
+def heldout_members() -> pd.DataFrame:
+    """Test bölmesinin YALNIZCA md5 ve group_id'si: etiket, embedding ve tahmin okunmaz.
+
+    --dry-run sayıyı ve train/val ile kesişimi bununla denetler; load_split("test") çağrılmaz.
+    """
+    splits = pd.read_csv(config.SPLITS_PATH, usecols=["md5", "split"])
+    index = pd.read_csv(config.embeddings_index_path(), usecols=["md5", "group_id"])
+    test_md5 = set(splits.loc[splits["split"] == "test", "md5"])
+    members = index[index["md5"].isin(test_md5)].reset_index(drop=True)
+    if len(members) != len(test_md5):
+        sys.exit(f"splits.csv'deki {len(test_md5)} test görüntüsünün {len(test_md5) - len(members)} tanesi index'te yok.")
+    return members
+
+
+def load_settings(dev: bool, model_name: str, params: dict, calibration: str | None,
+                  prereg_path: Path | None) -> dict:
+    """Sabit eşikler ve istatistik ayarları. Gerçek bölmede ön kayıttan okunur ve doğrulanır.
+
+    Geçici bölmede ön kayıt verilmezse (yalnızca deneme): OOD eşiği app/ood_threshold.json'dan,
+    çekimser kalma eşiği results/dev/final/ varsa oradan, yoksa config.DEFAULT_ABSTAIN_THRESHOLD.
+    """
+    if prereg_path is None and not dev:
+        prereg_path = config.ROOT / "results" / "final" / H.PREREGISTRATION_NAME
+    if prereg_path is None:
+        abstention = H.final_dir(H.ABSTENTION_NAME)
+        return {
+            "preregistration": None, "preregistration_sha256": None, "problems": [],
+            "abstention_threshold": (json.loads(abstention.read_text(encoding="utf-8"))["threshold"]
+                                     if abstention.exists() else config.DEFAULT_ABSTAIN_THRESHOLD),
+            "ood_threshold": json.loads(config.OOD_THRESHOLD_JSON.read_text(encoding="utf-8"))["threshold"],
+            "n_boot": H.BOOTSTRAP_REPEATS, "seed": H.BOOTSTRAP_SEED, "level": H.CI_LEVEL, "ece_bins": H.ECE_BINS,
+        }
+    prereg_path = Path(prereg_path)
+    if not prereg_path.exists():
+        sys.exit(f"Ön kayıt yok: {prereg_path}. Gerçek holdout ön kayıttan sonra çalışır "
+                 "(docs/holdout_preregistration.md, scripts/write_preregistration.py).")
+    prereg = json.loads(prereg_path.read_text(encoding="utf-8"))
+    problems = H.verify_preregistration(prereg, model_name, params)
+    if bool(prereg.get("dev_split")) != dev:
+        problems.append(f"ön kayıt dev_split={prereg.get('dev_split')}, bu çalıştırma dev_split={dev}")
+    if calibration not in (None, prereg["final_model"]["calibration"]):
+        problems.append(f"kalibrasyon: ön kayıtta {prereg['final_model']['calibration']}, bu çalıştırmada {calibration}")
+    stats = prereg["statistics"]
+    return {
+        "preregistration": str(prereg_path), "preregistration_sha256": H.content_sha256(prereg_path),
+        "problems": problems,
+        "abstention_threshold": float(prereg["thresholds"]["abstention"]["threshold"]),
+        "ood_threshold": float(prereg["thresholds"]["ood"]["threshold"]),
+        "n_boot": int(stats["bootstrap"]["repeats"]), "seed": int(stats["bootstrap"]["seed"]),
+        "level": float(stats["bootstrap"]["level"]), "ece_bins": int(stats["ece_bins"]),
+    }
+
+
+def ood_detector(dev: bool, X_train: np.ndarray, threshold: float) -> OODDetector:
+    """Uygulamadaki OOD dedektörü: train referansı, sabit eşik. Test kullanılmaz.
+
+    Gerçek bölmede app/ood_threshold.json'dan kurulur (embedding ve train md5 özetleri doğrulanır).
+    """
+    if dev:
+        return OODDetector(X_train, k=OOD_K, threshold=threshold)
+    detector = OODDetector.from_threshold_file(config.OOD_THRESHOLD_JSON)
+    if detector.threshold != threshold:
+        sys.exit(f"OOD eşiği ön kayıttakinden farklı: {detector.threshold} != {threshold}.")
+    return detector
 
 
 def calibration_check(calibration: str | None) -> str | None:
@@ -196,7 +280,8 @@ def main(argv: list[str] | None = None) -> dict | None:
                         help="Arama sonuçlarındaki en iyi konfigürasyon (YALNIZCA geçici bölmede)")
     parser.add_argument("--results-dir", type=Path, default=None,
                         help="--from-results için grid, random ve bayes alt dizinlerini içeren HPO kökü (varsayılan: results/smoke)")
-    parser.add_argument("--dry-run", action="store_true", help="Neyin çalışacağını göster; test setine dokunma")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Neyin çalışacağını ve ön kayıt denetimini göster; test etiket/tahminlerini yükleme")
     parser.add_argument("--force", action="store_true", help="Test daha önce kullanıldıysa yine de çalıştır")
     parser.add_argument("--no-bundle", action="store_true", help="Model paketini kaydetme")
     parser.add_argument("--calibration", choices=CALIBRATION_METHODS, default=None,
@@ -205,6 +290,8 @@ def main(argv: list[str] | None = None) -> dict | None:
     parser.add_argument("--finetuned", type=Path, default=None,
                         help="Fine-tune seçildiyse: finetune.py --refit-trainval ağırlık dosyası (.pt)")
     parser.add_argument("--device", default="auto", help="--finetuned için cihaz")
+    parser.add_argument("--preregistration", type=Path, default=None,
+                        help="Ön kayıt JSON'u (gerçek bölmede varsayılan results/final/preregistration.json)")
     args = parser.parse_args(argv)
 
     dev = config.using_dev_split()
@@ -226,92 +313,144 @@ def main(argv: list[str] | None = None) -> dict | None:
     out_dir = config.output_dir("holdout")
     log_path = config.output_dir("holdout_log.csv")
 
-    X_tr, y_tr, idx_tr = load_split("train")
-    X_va, y_va, idx_va = load_split("val")
-    X_te, y_te, idx_te = load_split("test")
-    fit_md5 = set(idx_tr["md5"]) | set(idx_va["md5"])
-    if fit_md5 & set(idx_te["md5"]):
-        sys.exit("Test görüntüleri train/val ile kesişiyor; bölme dosyasını kontrol edin.")
-    groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
-    if set(groups_fit) & set(idx_te["group_id"]):
-        sys.exit("Test grupları train/val ile kesişiyor; bölme dosyasını kontrol edin.")
-    X_fit = np.concatenate([X_tr, X_va])
-    y_fit = np.concatenate([y_tr, y_va])
+    # Hazırlık: test bölmesinin etiketleri, embedding'leri ve tahminleri burada YÜKLENEMEZ.
+    with forbid_splits("test"):
+        X_tr, y_tr, idx_tr = load_split("train")
+        X_va, y_va, idx_va = load_split("val")
+        members = heldout_members()  # yalnızca md5 + group_id
+        fit_md5 = set(idx_tr["md5"]) | set(idx_va["md5"])
+        if fit_md5 & set(members["md5"]):
+            sys.exit("Test görüntüleri train/val ile kesişiyor; bölme dosyasını kontrol edin.")
+        groups_fit = np.concatenate([idx_tr["group_id"].to_numpy(), idx_va["group_id"].to_numpy()])
+        if set(groups_fit) & set(members["group_id"]):
+            sys.exit("Test grupları train/val ile kesişiyor; bölme dosyasını kontrol edin.")
+        X_fit = np.concatenate([X_tr, X_va])
+        y_fit = np.concatenate([y_tr, y_va])
+        settings = load_settings(dev, model_name, params, args.calibration, args.preregistration)
+        detector = ood_detector(dev, X_tr, settings["ood_threshold"])
 
-    uses = previous_uses(log_path)
-    if finetune_meta is None:
-        calibration_note = calibration_check(args.calibration)
-    else:
-        calibration_note = ("NOT: çekimser kalma eşiği (calibrate_threshold.py) gömülü modeller içindir; "
-                            "fine-tune seçilirse eşik fine-tune'un val olasılıklarından ayrıca seçilmeli.")
-    print(f"{'GEÇİCİ bölme (rapora girmez)' if dev else 'GERÇEK bölme'}: {config.SPLITS_PATH}")
-    label = "EfficientNet-B0 fine-tune" if finetune_meta else MODEL_LABELS.get(model_name, model_name)
-    print(f"Model: {label} ({model_name}) | parametreler: {params}")
-    print(f"Eğitim (train+val): {len(y_fit)} görüntü {np.bincount(y_fit, minlength=3).tolist()} | "
-          f"test: {len(y_te)} görüntü {np.bincount(y_te, minlength=3).tolist()}  (sınıf sırası {config.CLASSES})")
-    print(f"Kalibrasyon: {'yok (softmax, fine-tune)' if finetune_meta else args.calibration or 'varsayılan (aramalardaki gibi)'}")
-    if calibration_note:
-        print(calibration_note)
-    print(f"Çıktılar: {out_dir} | log: {log_path}")
-    if len(uses):
-        print(f"Test seti daha önce {len(uses)} kez kullanıldı:\n{describe_uses(uses)}")
+        uses = previous_uses(log_path)
+        if finetune_meta is None:
+            calibration_note = calibration_check(args.calibration)
+        else:
+            calibration_note = ("NOT: çekimser kalma eşiği (calibrate_threshold.py) gömülü modeller içindir; "
+                                "fine-tune seçilirse eşik fine-tune'un val olasılıklarından ayrıca seçilmeli.")
+        print(f"{'GEÇİCİ bölme (rapora girmez)' if dev else 'GERÇEK bölme'}: {config.SPLITS_PATH}")
+        label = "EfficientNet-B0 fine-tune" if finetune_meta else MODEL_LABELS.get(model_name, model_name)
+        print(f"Model: {label} ({model_name}) | parametreler: {params}")
+        print(f"Eğitim (train+val): {len(y_fit)} görüntü {np.bincount(y_fit, minlength=3).tolist()} | "
+              f"test: {len(members)} görüntü, {members['group_id'].nunique()} grup  (sınıf sırası {config.CLASSES}; "
+              "test sınıf dağılımı test yüklenmeden bilinmez)")
+        print(f"Kalibrasyon: {'yok (softmax, fine-tune)' if finetune_meta else args.calibration or 'varsayılan (aramalardaki gibi)'}")
+        if calibration_note:
+            print(calibration_note)
+        print(f"Sabit eşikler: çekimser kalma {settings['abstention_threshold']} | OOD {settings['ood_threshold']} | "
+              f"bootstrap {settings['n_boot']} tekrar (group_id, seed {settings['seed']}, %{settings['level'] * 100:g} GA) "
+              f"| ECE {settings['ece_bins']} kutu")
+        if settings["preregistration"]:
+            print(f"Ön kayıt: {settings['preregistration']} (sha256 {settings['preregistration_sha256'][:12]}…)")
+            if settings["problems"]:
+                print("Ön kayıtla UYUŞMAZLIK:\n" + "\n".join(f"  - {p}" for p in settings["problems"]))
+            else:
+                print("Ön kayıtla uyumlu: model, parametreler, veri/eşik dosyaları ve değerlendirme kodu aynı.")
+        else:
+            print("Ön kayıt yok (yalnızca geçici bölmede izinli).")
+        print(f"Çıktılar: {out_dir} | log: {log_path}")
+        if len(uses):
+            print(f"Test seti daha önce {len(uses)} kez kullanıldı:\n{describe_uses(uses)}")
 
-    if args.dry_run:
-        print("Kuru çalıştırma: model eğitilmedi, test seti değerlendirilmedi, log'a yazılmadı.")
-        return None
+        if args.dry_run:
+            print("Kuru çalıştırma: model eğitilmedi; test etiketleri, embedding'leri ve tahminleri yüklenmedi; "
+                  "log'a yazılmadı.")
+            return None
 
+    if settings["problems"]:
+        sys.exit("Ön kayıtla uyuşmazlık var; holdout çalıştırılmadı. Ayrıntı için --dry-run.")
     already_used = out_dir.exists() or len(uses) > 0
     if already_used and not args.force:
         sys.exit(f"Test seti zaten kullanılmış ({len(uses)} kayıt, klasör {'var' if out_dir.exists() else 'yok'}). "
                  "Bilerek tekrar çalıştırmak için --force verin; bu da log'a yazılır.")
 
+    calibration_label = "none (softmax)" if finetune_meta else args.calibration or "default"
+    commit, dirty = git_state()
+    timestamp = datetime.now().isoformat(timespec="seconds")
+    row = {"timestamp": timestamp, "model": model_name, "params": json.dumps(params, sort_keys=True),
+           "calibration": calibration_label,
+           "git_commit": commit, "git_dirty": dirty, "split_file": str(config.SPLITS_PATH),
+           "split_md5": file_md5(config.SPLITS_PATH), "n_trainval": len(y_fit), "n_test": len(members),
+           "f1_macro": float("nan"), "forced": already_used, "dev_split": dev, "status": STARTED,
+           "preregistration_sha256": settings["preregistration_sha256"]}
+    write_log(uses, row, log_path)  # test yüklenmeden ÖNCE: yarıda kalan çalıştırma da kullanım sayılır
+
     set_seed(config.SEED)
+    X_te, y_te, idx_te = load_split("test")  # TEST SETİNİN TEK KULLANIMI BURADAN BAŞLAR
+    if not set(idx_te["md5"]) <= set(members["md5"]):
+        sys.exit("load_split('test') splits.csv'de test olmayan görüntü döndürdü.")
     pipeline, start = None, time.perf_counter()
     if finetune_meta is not None:
-        proba = predict_finetuned(args.finetuned, idx_te, args.device)  # TEST SETİNİN TEK KULLANIMI
+        proba = predict_finetuned(args.finetuned, idx_te, args.device)
     else:
         cv_kwargs = {} if model_name == "svm" else {"calibration_cv": cv_folds(y_fit, groups_fit)}
         pipeline = build_model(model_name, dict(params), calibration=args.calibration, **cv_kwargs)
         pipeline.fit(X_fit, y_fit, **group_fit_params(pipeline, groups_fit))
-        proba = pipeline.predict_proba(X_te)  # TEST SETİNİN TEK KULLANIMI
+        proba = pipeline.predict_proba(X_te)
     fit_seconds = time.perf_counter() - start
     y_pred = proba.argmax(axis=1)  # sınıf sırası = label_id (0, 1, 2)
     metrics = compute_metrics(y_te, y_pred, proba)
+
+    # Ön kayıtlı metrikler: OOD skoru dondurulmuş embedding'le, train referansına göre (son model ne olursa olsun)
+    ood_scores = detector.score(X_te)
+    groups_te = idx_te["group_id"].to_numpy()
+    preregistered = H.bootstrap_report(
+        y_te, proba, ood_scores, groups_te, settings["abstention_threshold"], settings["ood_threshold"],
+        n_boot=settings["n_boot"], seed=settings["seed"], level=settings["level"], ece_bins=settings["ece_bins"],
+    )
 
     if out_dir.exists():  # --force: önceki çıktılar silinmez, kenara alınır
         out_dir.rename(out_dir.with_name(f"holdout_prev_{datetime.now():%Y%m%d_%H%M%S}"))
     out_dir.mkdir(parents=True)
 
-    calibration_label = "none (softmax)" if finetune_meta else args.calibration or "default"
-    commit, dirty = git_state()
-    timestamp = datetime.now().isoformat(timespec="seconds")
     report = {
         "timestamp": timestamp, "model": model_name, "params": params, "dev_split": dev,
         "calibration": calibration_label,
-        "split_file": str(config.SPLITS_PATH), "split_md5": file_md5(config.SPLITS_PATH),
+        "split_file": str(config.SPLITS_PATH), "split_md5": row["split_md5"],
         "git_commit": commit, "git_dirty": dirty, "n_trainval": int(len(y_fit)), "n_test": int(len(y_te)),
+        "n_test_groups": int(len(np.unique(groups_te))),
         "fit_seconds": round(fit_seconds, 2), "metrics": metrics, "per_class": per_class_report(y_te, y_pred),
+        "preregistered": {
+            "preregistration": settings["preregistration"],
+            "preregistration_sha256": settings["preregistration_sha256"],
+            "abstention_threshold": settings["abstention_threshold"],
+            "ood_threshold": settings["ood_threshold"],
+            "bootstrap": {"unit": "group_id", "repeats": settings["n_boot"], "seed": settings["seed"],
+                          "level": settings["level"], "method": "percentile"},
+            "ece_bins": settings["ece_bins"],
+            "n_abstained": int((proba.max(axis=1) < settings["abstention_threshold"]).sum()),
+            "n_ood_rejected": int((ood_scores > settings["ood_threshold"]).sum()),
+            "metrics": preregistered,
+        },
     }
     (out_dir / "metrics.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    pd.DataFrame([{"metric": k, **v} for k, v in preregistered.items()]).to_csv(out_dir / "bootstrap_ci.csv",
+                                                                               index=False)
 
-    preds = idx_te[["md5", "path"]].copy()
+    preds = idx_te[["md5", "path", "group_id"]].copy()
     preds["y_true"], preds["y_pred"] = y_te, y_pred
     preds["true_label"] = [config.CLASSES[i] for i in y_te]
     preds["pred_label"] = [config.CLASSES[i] for i in y_pred]
     for i, cls in enumerate(config.CLASSES):
         preds[f"proba_{cls}"] = proba[:, i]
     preds["confidence"] = proba.max(axis=1)
+    preds["answered"] = preds["confidence"] >= settings["abstention_threshold"]
+    preds["ood_score"] = ood_scores
+    preds["is_ood"] = ood_scores > settings["ood_threshold"]
     preds.to_csv(out_dir / "test_predictions.csv", index=False)
 
     plot_confusion(y_te, y_pred, out_dir / "confusion_matrix.png")
     plot_roc(y_te, proba, out_dir / "roc_curves.png")
 
-    row = {"timestamp": timestamp, "model": model_name, "params": json.dumps(params, sort_keys=True),
-           "calibration": calibration_label,
-           "git_commit": commit, "git_dirty": dirty, "split_file": str(config.SPLITS_PATH),
-           "split_md5": report["split_md5"], "n_trainval": len(y_fit), "n_test": len(y_te),
-           "f1_macro": round(metrics["f1_macro"], 6), "forced": already_used, "dev_split": dev}
-    pd.concat([uses, pd.DataFrame([row])], ignore_index=True)[LOG_COLUMNS].to_csv(log_path, index=False)
+    write_log(uses, {**row, "n_test": len(y_te), "f1_macro": round(metrics["f1_macro"], 6), "status": COMPLETED},
+              log_path)
 
     if pipeline is None:
         print("Fine-tune modeli: uygulama paketi (Predictor) gömülü modeller içindir; paket üretilmedi.")
@@ -321,8 +460,15 @@ def main(argv: list[str] | None = None) -> dict | None:
                     purpose="dev" if dev else "final", trained_on="train+val", n_samples=len(y_fit))
         print(f"Model paketi: {config.MODELS_DIR / name}")
 
-    print(f"Test macro-F1: {metrics['f1_macro']:.4f} | doğruluk: {metrics['accuracy']:.4f} | "
-          f"özgüllük: {metrics['specificity_macro']:.4f} | ROC-AUC: {metrics['roc_auc_ovr']:.4f}")
+    def ci(key: str) -> str:
+        v = preregistered[key]
+        return f"{v['estimate']:.4f} [{v['ci_low']:.4f}, {v['ci_high']:.4f}]"
+
+    print(f"Test macro-F1: {ci('f1_macro')} | doğruluk: {ci('accuracy')} | ROC-AUC: {ci('roc_auc_ovr')} | "
+          f"ECE: {ci('ece')}")
+    print(f"Çekimser kalma eşiği {settings['abstention_threshold']}: kapsama {ci('abstention_coverage')}, "
+          f"cevap verilenlerde doğruluk {ci('abstention_accuracy_answered')}")
+    print(f"OOD yanlış red oranı (eşik {settings['ood_threshold']:.5f}): {ci('ood_false_reject_rate')}")
     print(f"Yazıldı: {out_dir} ve {log_path}")
     return report
 
