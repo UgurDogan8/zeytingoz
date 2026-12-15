@@ -165,6 +165,11 @@ python scripts/analyze_optuna.py        # results/hpo/bayes/optuna.db -> results
 Önem ve slice grafiklerinde 5 seed'in denemeleri birleştirilir. Geçici bölmede
 `results/smoke/bayes/optuna.db` okunur, grafik başlıklarında "[DENEME]" yazar.
 
+G10 akademik karşılaştırması, Grid’i kayıtlı tek deneme sırasında gösterir.
+Random ve Bayes için eşit koşu bütçesinde beş arama seed’i kullanılır. Model
+tablosu, Wilcoxon ve eşleşmiş tekrarlı CV bulguları resmî A9 train’e dayanır.
+[HPO yöntemleri](docs/report_sections/04_hpo_yontem_karsilastirmasi.md) · [Model karşılaştırması](docs/report_sections/05_model_karsilastirmasi.md) · [İstatistiksel karşılaştırmalar](docs/report_sections/06_istatistiksel_karsilastirmalar.md)
+
 ### Arama sonrası adımlar (tek komut)
 
 Üç arama bitince `post_search.py`, `results/hpo/{grid,random,bayes}/` dizinlerindeki manifestleri, CSV'leri ve Bayes SQLite kayıtlarını
