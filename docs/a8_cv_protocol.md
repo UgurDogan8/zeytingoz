@@ -1,6 +1,6 @@
 # A8 · Gruplu ve grupsuz çapraz doğrulama protokolü
 
-**Durum.** Bu protokoldeki sabit parametreli karşılaştırma yürütülmeyi bekliyor. Upstream, Bayes sonuçlarından seçilmiş lojistik regresyon ayarlarıyla resmî train bölmesinde ayrı bir karşılaştırma yayımladı. [Upstream deney betiği](../scripts/leakage_cv.py) · [Yayımlanan sonuç](../results/leakage/cv_grouped_vs_ungrouped.csv) · [Kopya ve sızıntı bulguları](report_sections/02_veri_analizi_ve_on_isleme.md#kopyalar-ve-veri-sızıntısı-a8)
+**Durum.** Sabit parametreli G09I karşılaştırması tamamlandı. Upstream’in Bayes sonuçlarından seçilen lojistik regresyon ayarlarıyla yaptığı önceki deney de kendi sonuç dosyasında yer alıyor. [G09I bulguları](report_sections/02_veri_analizi_ve_on_isleme.md#sabit-parametreli-çapraz-doğrulama-sonuçları) · [G09I deney kaydı](../results/leakage/a8/summary.json) · [Upstream deney betiği](../scripts/leakage_cv.py) · [Upstream sonuçları](../results/leakage/cv_grouped_vs_ungrouped.csv)
 
 ## Deney tasarımı
 
@@ -60,4 +60,10 @@ print(summary.agg(["mean", "std"]).to_string())
 PY
 ```
 
-Raporda her protokol için beş seed ortalaması ve seed ortalamalarının örneklem standart sapması, her seed için grupsuz eksi gruplu macro-F1 farkı ve grupsuz kolda eğitim grubuyla kesişen doğrulama görüntülerinin oranı verilir. Yönetilen sızıntıyı görünür kılmak için gruplu koldaki kesişim sayıları da birlikte sunulur. Katlar ortak eğitim örnekleri içerdiği için 25 kat skoru bağımsız gözlem kabul edilmez. A8, bu tablo ve yorum eklendiğinde tamamlanır.
+Raporda her protokol için beş seed ortalaması ve seed ortalamalarının örneklem standart sapması, her seed için grupsuz eksi gruplu macro-F1 farkı ve grupsuz kolda eğitim grubuyla kesişen doğrulama görüntülerinin oranı verilir. Gruplu koldaki kesişim sayıları da birlikte sunulur. Katlar ortak eğitim örnekleri içerdiği için 25 kat skoru bağımsız gözlem kabul edilmez.
+
+## G09I çalıştırma kaydı
+
+G09I çalışma ağacındaki `src/` dizini `PYTHONPATH` başına alındı, çünkü venv’in editable kurulumu ana çalışma ağacını gösteriyordu. Etkin kaynak yolunun G09I çalışma ağacına ait olduğu doğrulandı. `ZEYTINGOZ_SPLITS_PATH` kaldırılarak, yerel iş parçacığı sınırı 1 ile ve Python 3.12.3 / scikit-learn 1.9.1 ortamında çalıştırıldı. Resmî bölme, embedding index’i ve matrisin üç SHA-256 değeri mevcut onaylı kayıtla eşleşti. Hazır matris her üç bölmeyi tek dosyada saklar. Yükleyici fit ve skorlamaya yalnızca train’den seçilen 2.313 satırı iletti. [Onaylı veri özetleri](hpo_protocol.md#veri-ve-çapraz-doğrulama) · [Yükleyici](../src/zeytingoz/data.py) · [Deney kaydı](../results/leakage/a8/summary.json)
+
+Ana betiğin standart çıktısı `folds.csv` olarak saklandı. Ölçümlü tekrarda aynı betiğin çağrıları dışarıdan gözlemlendi. Her kat için `fit` ve `predict` çağrıları ayrı zamanlandı, scaler’ın `n_samples_seen_` değeri katın fit satırı sayısıyla doğrulandı ve aynı doğrulama tahminleriyle ortak `compute_metrics` hesaplandı. ROC-AUC için aynı katın `predict_proba` çıktısı kullanıldı. Tekrarın ham CSV’si ana çıktıyla bayt düzeyinde eşleşti. Seed ve deney genelindeki tekil kesişimler aynı kat bölücülerinin üyeliklerinden sayıldı. [Ham kat çıktısı](../results/leakage/a8/folds.csv) · [Metrik ve süre CSV’si](../results/leakage/a8/fold_metrics.csv) · [Seed özeti](../results/leakage/a8/seed_summary.csv) · [Grafik](../results/figures/a8_cv_grouping.png)

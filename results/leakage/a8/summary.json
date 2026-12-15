@@ -1,0 +1,244 @@
+{
+  "source_commit": "6c6bbdbcbf4900c5352983face407784eec9b804",
+  "experiment_completed_utc": "2026-12-15T18:52:59+00:00",
+  "command": "env -u ZEYTINGOZ_SPLITS_PATH OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python scripts/compare_cv_grouping.py",
+  "environment": {
+    "python": "3.12.3",
+    "library_versions": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "scikit-learn": "1.9.1",
+      "threadpoolctl": "3.8.0",
+      "matplotlib": "3.11.2"
+    },
+    "active_zeytingoz_source": "G09I worktree src/ via PYTHONPATH and script sys.path",
+    "venv_editable_target": "main worktree (overridden)",
+    "native_thread_limit": 1
+  },
+  "data": {
+    "split": "train",
+    "shape": [
+      2313,
+      1280
+    ],
+    "dtype": "float32",
+    "groups": 2125,
+    "embeddings": "efficientnet_b0",
+    "sha256": {
+      "data/processed/splits.csv": "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1",
+      "data/processed/embeddings_efficientnet_b0_index.csv": "24fd66be3fb11c062764851c209db68da7fdec4bd0d5c2b3efcb4a65fd5ad6ee",
+      "data/processed/embeddings_efficientnet_b0.npy": "36e3657eaa5201a31232b32d0b4be6122e964bfdba7b394efb52d00c4eeab0b9"
+    }
+  },
+  "model": {
+    "name": "logreg",
+    "explicit_params": {
+      "C": 1.0,
+      "class_weight": null
+    },
+    "scaler": {
+      "copy": true,
+      "with_mean": true,
+      "with_std": true
+    },
+    "classifier": {
+      "C": 1.0,
+      "class_weight": null,
+      "dual": false,
+      "fit_intercept": true,
+      "intercept_scaling": 1,
+      "l1_ratio": 0.0,
+      "max_iter": 5000,
+      "n_jobs": null,
+      "penalty": "deprecated",
+      "random_state": 42,
+      "solver": "lbfgs",
+      "tol": 0.0001,
+      "verbose": 0,
+      "warm_start": false
+    },
+    "scaler_fit_scope": "each fold's fit rows"
+  },
+  "cv": {
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "folds_per_seed": 5,
+    "fits_in_primary_run": 50,
+    "shuffle": true,
+    "grouped": "StratifiedGroupKFold(group_id)",
+    "ungrouped": "StratifiedKFold"
+  },
+  "timing_seconds": {
+    "primary_end_to_end_wall": 13.69,
+    "primary_user_cpu": 13.38,
+    "primary_system_cpu": 0.24,
+    "instrumented_replay_end_to_end_wall": 15.23
+  },
+  "measurement": {
+    "folds_csv": "stdout of the unchanged primary script; byte-identical replay",
+    "fold_metrics_csv": "same fold records plus common compute_metrics and perf_counter durations from instrumented replay",
+    "fit_seconds": "pipeline.fit including scaler fit and transform",
+    "predict_seconds": "pipeline.predict including scaler transform; excludes additional predict_proba and metric calculation",
+    "sample_std_ddof": 1,
+    "overlap_units": "fold sums count repeated groups and repeated validation appearances; unique counts deduplicate within scope"
+  },
+  "by_protocol": {
+    "grouped": {
+      "metrics": {
+        "accuracy": {
+          "mean_of_seed_means": 0.9549476873018989,
+          "seed_means_sample_std": 0.0017944501344609558,
+          "fold_sample_std": 0.01160912310276993
+        },
+        "precision_macro": {
+          "mean_of_seed_means": 0.9534881372831975,
+          "seed_means_sample_std": 0.0022398314050586688,
+          "fold_sample_std": 0.01240606988937577
+        },
+        "recall_macro": {
+          "mean_of_seed_means": 0.9543681341451302,
+          "seed_means_sample_std": 0.001915690981783455,
+          "fold_sample_std": 0.011684695311399445
+        },
+        "specificity_macro": {
+          "mean_of_seed_means": 0.9772633278948191,
+          "seed_means_sample_std": 0.0008327501539684798,
+          "fold_sample_std": 0.0058090698326403595
+        },
+        "f1_macro": {
+          "mean_of_seed_means": 0.953620694594131,
+          "seed_means_sample_std": 0.0020139415453829,
+          "fold_sample_std": 0.012008146539768757
+        },
+        "f1_weighted": {
+          "mean_of_seed_means": 0.955016305877232,
+          "seed_means_sample_std": 0.0017766393021052158,
+          "fold_sample_std": 0.011558816259018487
+        },
+        "roc_auc_ovr": {
+          "mean_of_seed_means": 0.9944751772892065,
+          "seed_means_sample_std": 0.0006461815837319355,
+          "fold_sample_std": 0.002670649585733816
+        }
+      },
+      "overlap": {
+        "n_shared_groups": {
+          "sum": 0,
+          "min_per_fold": 0,
+          "max_per_fold": 0
+        },
+        "n_eval_with_group_in_fit": {
+          "sum": 0,
+          "min_per_fold": 0,
+          "max_per_fold": 0
+        },
+        "n_eval": {
+          "sum": 11565,
+          "min_per_fold": 462,
+          "max_per_fold": 463
+        },
+        "exposed_eval_fraction": 0.0,
+        "unique_shared_groups": 0,
+        "unique_eval_images_with_group_in_fit": 0,
+        "folds_with_shared_groups": 0
+      },
+      "timing_seconds": {
+        "fit_seconds": {
+          "sum": 4.0474379359999375,
+          "mean_per_fold": 0.1618975174399975
+        },
+        "predict_seconds": {
+          "sum": 0.0387146569999004,
+          "mean_per_fold": 0.001548586279996016
+        }
+      }
+    },
+    "ungrouped": {
+      "metrics": {
+        "accuracy": {
+          "mean_of_seed_means": 0.9612642936617019,
+          "seed_means_sample_std": 0.003066956989511661,
+          "fold_sample_std": 0.008125751843118542
+        },
+        "precision_macro": {
+          "mean_of_seed_means": 0.9606507225304979,
+          "seed_means_sample_std": 0.0031328612588629036,
+          "fold_sample_std": 0.008280222677815035
+        },
+        "recall_macro": {
+          "mean_of_seed_means": 0.9606260218111123,
+          "seed_means_sample_std": 0.0033125472340992473,
+          "fold_sample_std": 0.008674350269842748
+        },
+        "specificity_macro": {
+          "mean_of_seed_means": 0.9801842593085873,
+          "seed_means_sample_std": 0.0015966303516315023,
+          "fold_sample_std": 0.0042460682244944365
+        },
+        "f1_macro": {
+          "mean_of_seed_means": 0.9603926990813353,
+          "seed_means_sample_std": 0.003230186622614972,
+          "fold_sample_std": 0.008401469859293534
+        },
+        "f1_weighted": {
+          "mean_of_seed_means": 0.9612624886249955,
+          "seed_means_sample_std": 0.003096146689575193,
+          "fold_sample_std": 0.008133190879492361
+        },
+        "roc_auc_ovr": {
+          "mean_of_seed_means": 0.9958463425003834,
+          "seed_means_sample_std": 0.0003589452974598999,
+          "fold_sample_std": 0.0017408451116347325
+        }
+      },
+      "overlap": {
+        "n_shared_groups": {
+          "sum": 1450,
+          "min_per_fold": 49,
+          "max_per_fold": 70
+        },
+        "n_eval_with_group_in_fit": {
+          "sum": 1491,
+          "min_per_fold": 49,
+          "max_per_fold": 71
+        },
+        "n_eval": {
+          "sum": 11565,
+          "min_per_fold": 462,
+          "max_per_fold": 463
+        },
+        "exposed_eval_fraction": 0.12892347600518808,
+        "unique_shared_groups": 169,
+        "unique_eval_images_with_group_in_fit": 357,
+        "folds_with_shared_groups": 25
+      },
+      "timing_seconds": {
+        "fit_seconds": {
+          "sum": 4.015237320000125,
+          "mean_per_fold": 0.160609492800005
+        },
+        "predict_seconds": {
+          "sum": 0.03755528999997182,
+          "mean_per_fold": 0.0015022115999988727
+        }
+      }
+    }
+  },
+  "f1_macro_delta_ungrouped_minus_grouped": {
+    "mean_score_difference": 0.006772004487204208,
+    "mean_percentage_points": 0.6772004487204208,
+    "seed_difference_sample_std": 0.0040950827200452065,
+    "per_seed_score_difference": {
+      "42": 0.0028239627446406956,
+      "43": 0.003383188086210631,
+      "44": 0.006174064294927395,
+      "45": 0.012760499267241987,
+      "46": 0.008718308043000333
+    }
+  }
+}

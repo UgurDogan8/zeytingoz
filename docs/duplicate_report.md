@@ -30,6 +30,8 @@ Manuel kayıtta `keep_md5` değeri `ced8c0aee2b92191968f621a3145e13c`, `merge_md
 
 ![G04 adayında MD5 ile birleştirilen 1744 ve 1745 yakın kopya çifti](../results/figures/data_review/near_duplicate_1744_1745.png)
 
-## Sızıntı etkisinin sonraki ölçümü
+## Sabit parametreli CV karşılaştırması
 
-A8'in kopya denetimi ve görsel örnekleri hazır. Sabit `C=1.0` ile planlanan kat bazlı karşılaştırma bekliyor. Upstream'deki ayrı karşılaştırma, Bayes aramasından seçilen lojistik regresyon ayarlarını kullandı. [A8 deney protokolü](a8_cv_protocol.md) · [Upstream karşılaştırması](../scripts/leakage_cv.py) · [Resmî A9 bölmesi](data_review.md#a9-protokolü-ve-doğrulama)
+A8, resmî A9 train bölmesinde sabit lojistik regresyon (`C=1.0`, `class_weight=None)) ile tamamlandı. 42–46 seed’lerinin her birinde beş kat kullanıldı. Her katın scaler’ı kendi fit verisine uyarlandı. Gruplu CV’de 25 katın tamamında eğitim ve doğrulama grupları ayrık kaldı. Grupsuz CV’de 1.450 kat-grup kesişimi ve eğitimle grup paylaşan 1.491 doğrulama görünümü (%12,89) sayıldı. Bunlar beş seed boyunca 169 farklı gruba ait 357 farklı görüntüyü kapsadı. [A8 deney protokolü](a8_cv_protocol.md) · [Kat bazında sonuçlar](../results/leakage/a8/fold_metrics.csv)
+
+Macro-F1, gruplu CV’de 0,953621 ± 0,002014, grupsuz CV’de 0,960393 ± 0,003230 oldu. Standart sapmalar beş seed ortalaması üzerinden hesaplandı. Ölçülen fark, grupsuz eksi gruplu, +0,006772 (+0,6772 yüzde puan) idi. Katların üyelikleri de değiştiği için farkın ne kadarını grup kesişiminin açıkladığı belirlenemedi. [Akademik raporda tam sonuçlar](report_sections/02_veri_analizi_ve_on_isleme.md#sabit-parametreli-çapraz-doğrulama-sonuçları) · [Grafik](../results/figures/a8_cv_grouping.png) · [Upstream’in ayrı Bayes ayarlı deneyi](../results/leakage/cv_grouped_vs_ungrouped.csv)

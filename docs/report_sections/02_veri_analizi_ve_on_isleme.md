@@ -81,4 +81,33 @@ Yakın kopya grupları, ölçeklenmemiş EfficientNet-B0 embedding’lerinin kos
 
 Önceki adayda biri train, diğeri val bölmesinde yer alan 1744 ve 1745 gruplarındaki iki halkalı leke görüntüsünün kosinüs benzerliği 0,924421’dir. Karşılıklı en yakın komşuluk, sap ve leke yerleşimleri ile hizalanmış yaprak penceresindeki 0,993 parlaklık korelasyonu, bunların aynı yaprağa ait olabileceğini destekler. Resmî index, bu iki kaydı ekip onayıyla aynı grupta tutar. Sağlıklı ve halkalı leke etiketlerinin birlikte bulunduğu 1402 ve 1405 grupları, uzman doğrulaması bekleyen olası etiket gürültüsü olarak kaydedilmiş ve arşiv etiketleri korunmuştur. [1744/1745 karşılaştırması](../../results/figures/data_review/near_duplicate_1744_1745.png) · [MD5 birleştirme kaydı](../../data/manual_group_merges.csv) · [Karışık etiketli çiftler](../../results/data_review/mixed_label_groups.csv)
 
-A9 ve eğitimde kullanılan gruplu CV, kayıtlı grup üyelerinin değerlendirme sınırını aşmasını engeller. Grup tanımının kapsamadığı benzer çekimler kalabilir. A8'in sabit parametreli, kat bazlı karşılaştırması bekliyor. Upstream'deki ayrı karşılaştırma, Bayes aramasından seçilen lojistik regresyon ayarlarını kullandı. [Kopya raporu](../duplicate_report.md) · [A8 deney protokolü](../a8_cv_protocol.md) · [Upstream karşılaştırması](../../scripts/leakage_cv.py)
+### Sabit parametreli çapraz doğrulama sonuçları
+
+G09I, resmî A9 train bölmesindeki 2.313 görüntünün dondurulmuş EfficientNet-B0 embedding’lerini (görüntü başına 1.280 bileşen, toplam 2.125 grup) kullandı. Her iki kolda lojistik regresyon `C=1.0`, `class_weight=None`, `solver="lbfgs"`, `l1_ratio=0.0`, `max_iter=5000`, `tol=1e-4` ve model seed’i 42 ile sabitlendi. `StandardScaler` her katta yalnızca o katın fit bölümüne uyarlandı. `StratifiedGroupKFold` resmî `group_id` değerlerini kullanırken `StratifiedKFold` sınıf oranlarına göre grupları gözetmeden böldü. Her iki bölücüde karıştırma açık, kat sayısı 5 ve CV seed’leri 42–46 idi. Fit ve değerlendirme kapsamı A9 train ile sınırlıydı. [A8 protokolü](../a8_cv_protocol.md) · [Ham kat sonuçları](../../results/leakage/a8/folds.csv) · [G09I deney kaydı](../../results/leakage/a8/summary.json)
+
+| CV seed’i | Gruplu macro-F1 | Grupsuz macro-F1 | Fark, yüzde puan | Grupsuz ortak grup sayımı | Grupsuz etkilenen doğrulama görüntüsü |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 42 | 0,954760 | 0,957584 | +0,2824 | 304 | 310 |
+| 43 | 0,953613 | 0,956996 | +0,3383 | 275 | 282 |
+| 44 | 0,953877 | 0,960051 | +0,6174 | 287 | 295 |
+| 45 | 0,950291 | 0,963051 | +1,2760 | 284 | 295 |
+| 46 | 0,955563 | 0,964282 | +0,8718 | 300 | 309 |
+| **Ortalama skor / toplam sayım** | **0,953621** | **0,960393** | **+0,6772** | **1.450** | **1.491** |
+
+Her seed’de 2.313 doğrulama görüntüsü, her kolda 11.565 doğrulama görünümü oluştu. Gruplu CV’nin 25 katında ortak grup ve etkilenen görüntü sayıları sıfırdı. Grupsuz CV’nin 25 katının tamamında ortak grup vardı. Kat başına 49–70 grup ve 49–71 doğrulama görüntüsü etkilendi. Kat düzeyindeki toplamlar, grup veya görüntü tekrarladığında her görünümü sayar. Grupsuz kolda etkilenen 1.491 görünüm (%12,89), beş seed boyunca 169 farklı gruba ait 357 farklı görüntüye karşılık gelir. [Kat bazında metrikler ve çakışmalar](../../results/leakage/a8/fold_metrics.csv) · [Seed özeti](../../results/leakage/a8/seed_summary.csv)
+
+| Metrik | Gruplu ortalama ± SS | Grupsuz ortalama ± SS |
+| --- | ---: | ---: |
+| Macro-F1 | 0,953621 ± 0,002014 | 0,960393 ± 0,003230 |
+| Doğruluk | 0,954948 ± 0,001794 | 0,961264 ± 0,003067 |
+| Makro kesinlik | 0,953488 ± 0,002240 | 0,960651 ± 0,003133 |
+| Makro duyarlılık | 0,954368 ± 0,001916 | 0,960626 ± 0,003313 |
+| Makro özgüllük | 0,977263 ± 0,000833 | 0,980184 ± 0,001597 |
+| Ağırlıklı F1 | 0,955016 ± 0,001777 | 0,961262 ± 0,003096 |
+| Makro ROC-AUC (OvR) | 0,994475 ± 0,000646 | 0,995846 ± 0,000359 |
+
+SS, beş seed ortalamasının örneklem standart sapmasıdır. Yirmi beş kat skorunun betimsel macro-F1 standart sapması gruplu kolda 0,012008, grupsuz kolda 0,008401’dir. Katlar ortak fit örnekleri içerir. Ana betik 13,69 saniyede tamamlandı. Ek metrik ve süre ölçümü 15,23 saniye sürdü ve aynı ham kat sonuçlarını verdi. Ölçümlü tekrarda toplam fit süreleri gruplu ve grupsuz kollar için sırasıyla 4,047 ve 4,015 saniye, toplam `predict` süreleri 0,039 ve 0,038 saniyeydi. [Metrik ve süre özeti](../../results/leakage/a8/summary.json)
+
+Grupsuz eksi gruplu ortalama macro-F1 farkı **+0,006772 (+0,6772 yüzde puan)** oldu. Grup kesişimleri, yakın kopya bilgisinin kat sınırını aşabildiğini gösterir. Bölücü seçimi kat bileşimlerini de değiştirdiğinden gözlenen skor farkının ne kadarının grup kesişiminden kaynaklandığı bu tasarımla belirlenemez. Gruplu CV kayıtlı grupları birlikte tutar. Grup tanımının kapsamadığı benzer çekimler kalabilir. [Kopya raporu](../duplicate_report.md) · [Farklı parametrelerle yürütülen önceki karşılaştırma](../../scripts/leakage_cv.py)
+
+![Gruplu ve grupsuz CV için seed bazında macro-F1 ve grup çakışmasından etkilenen doğrulama payı](../../results/figures/a8_cv_grouping.png)

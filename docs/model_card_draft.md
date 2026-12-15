@@ -34,9 +34,13 @@ Görüntü, EXIF yönü düzeltilip RGB’ye çevrildikten sonra kırpılmadan b
 
 Upstream, telefon, başka bitki yaprağı ve nesne/sahne alt kümelerinden toplam 67 OOD görüntüsünü değerlendirdi. A9 val, eşik belirleme ve dağılım içi karşılaştırma için kullanıldı. Kampüs saha doğrulaması bekliyor. [Upstream OOD değerlendirmesi](../results/ood/ood_eval.csv) · [Saha testi planı](field_test_plan.md)
 
+Bu çalışmanın görüntü bazlı CSV’sindeki sınıf ve güven sütunları `logreg (dev)` paketinden geldi. OOD skorları ise dondurulmuş omurgaya ve train referans indeksine dayanır. [Görüntü bazlı OOD kaydı](../results/ood_predictions.csv) · [Dev model ve holdout denetimi](dev_model_holdout_audit.md)
+
 ## Değerlendirme
 
 Aday seçiminde ana ölçüt, A9 train üzerinde beş katlı gruplu CV ile hesaplanan macro-F1’dir. Doğrulama bölmesi aday karşılaştırması, kalibrasyon ve çekimserlik eşiği seçimi için ayrılır. Nihai model sabitlendikten sonra A9 test bir kez değerlendirilir. Skorların hangi tahmin evrenine ait olduğu açıkça belirtilir. Tüm test görüntülerindeki sınıflandırma metrikleri ile dağıtım filtreleri sonrasındaki kapsama ve kabul edilen görüntülerdeki metrikler ayrı verilir. [Holdout değerlendirme kodu](../scripts/evaluate_holdout.py)
+
+Arayüz geliştirme paketi bütün tekil görüntülerle, A9 test üyeleri dahil, fit edilmiştir. Teknik eşdeğerlik kontrolleri yalnızca tahmin ve açıklama uygulamalarının uyumuna dair kanıt sağlar. Nihai model için resmî test metriği bu denetimde bulunamadı. [Dev model ve holdout denetimi](dev_model_holdout_audit.md)
 
 | Nihai A9 test çıktısı | Değer |
 | --- | --- |
