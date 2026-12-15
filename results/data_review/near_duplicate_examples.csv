@@ -1,0 +1,4 @@
+label,group_id,cosine_similarity,left_md5,right_md5,left_path,right_path
+healthy,13,0.97735471,a0b0a3b16461e377681418e374b819d7,c88248ab392006e85bce78e80895e6c3,Train1/Healthy/A667.JPG,Train1/Healthy/A668.JPG
+aculus_olearius,709,0.97989953,70b5120b95bfc57413490e00303c27e4,73ecc80eedaa9101b36aaf0e66a96a97,Train2/aculus_olearius/100.jpg,Train2/aculus_olearius/99.jpg
+peacock_spot,1655,0.96013576,c94c4c1f804a42c753cf256ca01d4877,89923de0795eb75b675257830790a3fd,test/test/olive_peacock_spot/IMG_20190729_182523.jpg,test/test/olive_peacock_spot/IMG_20190729_182525.jpg

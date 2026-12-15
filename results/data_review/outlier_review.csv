@@ -1,0 +1,74 @@
+md5,path,label,group_id,isolation_forest_flag,lof_flag,review_decision,reason
+d10362dc1e20207322f244adf2803a55,Train1/Healthy/B-106.JPG,healthy,29,False,False,pending_review,A6: en bulanık
+827f6fbdc67f628a22c40970313d329c,Train1/Healthy/B-143.JPG,healthy,61,False,False,pending_review,A6: en parlak
+55195688ea2493c73ebf7d00c933190c,Train1/Healthy/B-152.JPG,healthy,67,False,False,pending_review,A6: en parlak
+1b964955457fcaf70dee5921d9a80b7f,Train1/Healthy/B-172.JPG,healthy,80,False,False,pending_review,"A6: en karanlık, en bulanık"
+6e3b968524e966491a10d592e4865ccf,Train1/Healthy/B-188.JPG,healthy,95,False,False,pending_review,A6: en karanlık
+314f9df123160853ddf76797d2d49d26,Train1/Healthy/B-21.JPG,healthy,113,False,True,pending_review,A7: LOF
+3daa135c5e1d0edcce91d24ce6f9b0d0,Train1/Healthy/B-748.JPG,healthy,469,True,True,pending_review,A7: Isolation Forest + LOF
+d32aa77460b550090de83596c0b2de1b,Train2/aculus_olearius/197.jpg,aculus_olearius,803,False,True,pending_review,A7: LOF
+d0e16510877c418f737eef460601e637,Train2/aculus_olearius/201.jpg,aculus_olearius,808,True,False,pending_review,A7: Isolation Forest
+4b16b14678be873b8a3d642607c2c120,Train2/aculus_olearius/220.jpg,aculus_olearius,829,False,True,pending_review,A7: LOF
+c722f1e8396728b3e49b55eced119ac2,Train2/aculus_olearius/225.jpg,aculus_olearius,834,False,True,pending_review,A7: LOF
+2bb456d8e068328b26d6062103f7ea3d,Train2/aculus_olearius/27.jpg,aculus_olearius,883,True,True,pending_review,A7: Isolation Forest + LOF
+342dfd1b1bc9ef8139527fffd33f9674,Train2/aculus_olearius/331.jpg,aculus_olearius,952,True,False,pending_review,A7: Isolation Forest
+e92b9a806ce3938ae42eea83be61dbb5,Train2/aculus_olearius/333.jpg,aculus_olearius,954,False,True,pending_review,A7: LOF
+b62316e0ea4b8b0fdde8691406d106b8,Train2/aculus_olearius/45.JPG,aculus_olearius,1074,True,False,pending_review,A7: Isolation Forest
+880a59afccdb7eae85dbe7fb3a3098c7,Train2/aculus_olearius/48.JPG,aculus_olearius,1107,False,True,pending_review,A7: LOF
+686a169928dba1342b1d181384fc7c88,Train2/aculus_olearius/52.JPG,aculus_olearius,1152,False,True,pending_review,A7: LOF
+ef0d785ed7a610df37a52f697f3967a7,Train2/aculus_olearius/53.JPG,aculus_olearius,1163,False,True,pending_review,A7: LOF
+2cb08025f4a2d134e1c18a7bb42b62da,Train2/aculus_olearius/580.jpg,aculus_olearius,1219,True,False,pending_review,A7: Isolation Forest
+b3eb185e0dbb8f0522179e36a5a9e8cc,Train2/aculus_olearius/613.jpg,aculus_olearius,1255,False,False,pending_review,A6: en parlak
+a30a949d52ed0193d0518e6cfc1e2742,Train2/aculus_olearius/614.jpg,aculus_olearius,1256,False,True,pending_review,A7: LOF
+54dbf4973bc77790545bc7634e7594ce,Train2/aculus_olearius/656.jpg,aculus_olearius,1302,False,False,pending_review,A6: en parlak
+d3ec72d1cd0dda824fa6102af0433c90,test/test/Healthy/B-748.JPG,healthy,469,True,True,pending_review,A7: Isolation Forest + LOF
+b67980f6fc7e8d57ed12aa53a42c485c,test/test/Healthy/IMG_20190729_173201.jpg,healthy,1402,False,False,pending_review,Karışık etiketli grup
+10ba22c6eb5a3ba9260db258ed4527ec,test/test/Healthy/IMG_20190729_173508.jpg,healthy,1405,False,False,pending_review,Karışık etiketli grup
+a72b955476e1532506f2fd78577912bd,test/test/aculus_olearius/A12.JPG,aculus_olearius,1459,False,False,pending_review,A6: en parlak
+21ba2b98d6c6c9f9a9874ab031dcf28f,test/test/aculus_olearius/A144.jpg,aculus_olearius,1460,True,False,pending_review,A7: Isolation Forest
+07b8c53b811babd6cc9aa7f0ab996b48,test/test/aculus_olearius/DSC_0077.JPG,aculus_olearius,1467,False,True,pending_review,A7: LOF
+53a04de76ecb7c6ec0b1e2d54f97523a,test/test/aculus_olearius/DSC_0082.JPG,aculus_olearius,1471,False,True,pending_review,A7: LOF
+ca1beb77aa19dfd0f4edbe4d850ec89b,test/test/aculus_olearius/DSC_0093.JPG,aculus_olearius,1478,True,True,pending_review,A7: Isolation Forest + LOF
+e095a162dd802a9ef2ead0d0ea49577c,test/test/aculus_olearius/DSC_0104.JPG,aculus_olearius,1485,True,False,pending_review,A7: Isolation Forest
+ebfa728bcbd25f6398e0088d7fdefcea,test/test/aculus_olearius/DSC_0114.JPG,aculus_olearius,1494,False,True,pending_review,A7: LOF
+64bdffd6b52a3cfe063d3d59bce14091,test/test/aculus_olearius/DSC_0116.JPG,aculus_olearius,1495,True,True,pending_review,A7: Isolation Forest + LOF
+4c13ed18610c9cb775ddce5b4dc3f4c4,test/test/aculus_olearius/IMG_20190729_193743.jpg,aculus_olearius,1516,False,True,pending_review,A7: LOF
+8f82c7ff7887cf88935580ac421ad87c,test/test/aculus_olearius/IMG_20190729_194659.jpg,aculus_olearius,1537,False,True,pending_review,A7: LOF
+09d30fb6b7f7d014f6c5f905df077ed9,test/test/aculus_olearius/IMG_20190729_195416.jpg,aculus_olearius,1544,True,False,pending_review,A7: Isolation Forest
+81c20f40045c5afd11b1385580929ce4,test/test/aculus_olearius/IMG_20190729_200020.jpg,aculus_olearius,1551,True,False,pending_review,A7: Isolation Forest
+90f0155cf5644e76d7e3c9802ac07199,test/test/aculus_olearius/a245.jpg,aculus_olearius,1646,False,False,pending_review,A6: en karanlık
+ab255376674654eeb9842482eeb94112,test/test/olive_peacock_spot/IMG_20190729_192131.jpg,peacock_spot,1663,True,False,pending_review,A7: Isolation Forest
+0b6377c2b0dd11fd3497db805c05e4be,test/test/olive_peacock_spot/IMG_20190729_192135.jpg,peacock_spot,1663,True,False,pending_review,A7: Isolation Forest
+ced8c0aee2b92191968f621a3145e13c,test/test/olive_peacock_spot/IMG_20190729_202702.jpg,peacock_spot,1744,True,True,pending_review,A7: Isolation Forest + LOF
+c82eb7cbeae1409c4fc6db3c3c7f8543,test/test/olive_peacock_spot/IMG_20190729_202711.jpg,peacock_spot,1745,True,True,pending_review,A7: Isolation Forest + LOF
+c395aa7f7ed38a5f844094336b0d073a,train3/train3/A283.jpg,peacock_spot,1916,False,False,pending_review,A6: en bulanık
+ee0eaf424ce5913469688625a82c7c15,train3/train3/A389.JPG,peacock_spot,1943,True,False,pending_review,A7: Isolation Forest
+ce5bdb8199a08ac2241c08f8c4e85b86,train3/train3/A431.jpg,peacock_spot,1959,True,True,pending_review,A7: Isolation Forest + LOF
+ba74389719b3c76323160f0e6e00de36,train3/train3/A477.jpg,peacock_spot,1977,True,False,pending_review,A7: Isolation Forest
+2431d289013abececb85cb8ef24277e0,train3/train3/A555.jpg,peacock_spot,2008,False,True,pending_review,A7: LOF
+5c04cbff4dae7140582dfa5d8ca89868,train3/train3/A633.JPG,peacock_spot,2036,False,True,pending_review,A7: LOF
+a38db0a12faac9c27f89b628f3f5a70e,train3/train3/A665.JPG,peacock_spot,2043,True,True,pending_review,A7: Isolation Forest + LOF
+1bb4ab1d3cdf9c4dc14a5514cf418dcc,train3/train3/A685.JPG,peacock_spot,2052,True,False,pending_review,A7: Isolation Forest
+aa11ddedad6e6d51563493cd3b37d093,train3/train3/A710.JPG,peacock_spot,2055,True,False,pending_review,A7: Isolation Forest
+17d625a7a51bcbd7dc96184c6184debf,train3/train3/A718.JPG,peacock_spot,2057,True,False,pending_review,A7: Isolation Forest
+13db9955f2b1259c3b48152500e8701c,train3/train3/A738.JPG,peacock_spot,2062,True,False,pending_review,A7: Isolation Forest
+24d569c9e5888a345689b6bc50ba5220,train3/train3/A763.JPG,peacock_spot,2073,False,True,pending_review,A7: LOF
+6d22c3858e079f685fadd0700cc2cc74,train3/train3/A779.JPG,peacock_spot,2078,True,False,pending_review,A7: Isolation Forest
+18bddaf28c0bb694d8347328c13d4fcf,train3/train3/A780.JPG,peacock_spot,2078,True,True,pending_review,A7: Isolation Forest + LOF
+4b4f155522fe91a69c4b995e2d66224a,train3/train3/A786.JPG,peacock_spot,2079,False,True,pending_review,A7: LOF
+91342c489bd6345a113adea9190e0aa2,train3/train3/A790.JPG,peacock_spot,2080,False,True,pending_review,A7: LOF
+dcacc993d09db40f646cdde7a9861fcc,train3/train3/A813.JPG,peacock_spot,2086,True,False,pending_review,A7: Isolation Forest
+9013a6002d1cc5c5d80da2d4fbfe0373,train3/train3/A814.JPG,peacock_spot,2086,True,False,pending_review,A7: Isolation Forest
+171db97cb67b144726edb4e01a53690b,train3/train3/DSC_1470.JPG,peacock_spot,2093,False,False,pending_review,A6: en bulanık
+81366ce27662e968a452a5bd4eac742e,train3/train3/DSC_1471.JPG,peacock_spot,2094,False,False,pending_review,"A6: en karanlık, en bulanık"
+3e22edde2f3a37430c4883623b9111dc,train3/train3/DSC_1555.JPG,peacock_spot,2096,True,False,pending_review,A7: Isolation Forest
+67aa96b8c9317d6fbfe51dec1e596e5f,train3/train3/DSC_1567.JPG,peacock_spot,2097,True,False,pending_review,A7: Isolation Forest
+18837a6200305b5471699ea544015cae,train3/train3/DSC_1670.JPG,peacock_spot,2104,True,True,pending_review,A7: Isolation Forest + LOF
+406f1f88fae2a1d16554370bb360f3b2,train3/train3/DSC_1671.JPG,peacock_spot,2105,True,True,pending_review,A7: Isolation Forest + LOF
+c800241cc3dcd7c52bb8df16347ccc22,train3/train3/IMG_20190211_191749.jpg,peacock_spot,2108,False,False,pending_review,A6: en karanlık
+c474d21ee4d60a7d63d489d81e41884c,train3/train3/IMG_20190724_133937.jpg,peacock_spot,2141,False,True,pending_review,A7: LOF
+e2b6b97af32c9db5f558d9f582244b2f,train3/train3/IMG_20190729_170537.jpg,peacock_spot,2179,False,True,pending_review,A7: LOF
+6fb665c4b0f680294e8325a4f07a76cf,train3/train3/IMG_20190729_173159.jpg,peacock_spot,1402,False,False,pending_review,Karışık etiketli grup
+045402a56409a609b5c368b615b73ec2,train3/train3/IMG_20190729_173505.jpg,peacock_spot,1405,False,False,pending_review,Karışık etiketli grup
+4d1df7acb52bf9d5a5864e13b9db9d5e,train4/train4/IMG_20190806_171431.jpg,peacock_spot,2757,True,False,pending_review,A7: Isolation Forest
+8821a4baf8f97e92bfc02c68719245a8,train4/train4/IMG_20190815_124412.jpg,peacock_spot,2998,False,True,pending_review,A7: LOF

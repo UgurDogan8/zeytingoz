@@ -453,6 +453,10 @@ skorlar yapay olarak yükselir (macro-F1 +0,53 puan); gruplu CV'nin gerekçesi b
 
 Ön işleme adımlarının ayrıntısı ve arka plan kısayolu bulgusu: `docs/on_isleme.md`.
 
+[EDA notebook’u](notebooks/01_eda.ipynb) · [Aykırı değer notebook’u](notebooks/02_outliers.ipynb) · [Resmî A9 bölmesi](docs/report_sections/03_resmi_a9_veri_bolmesi.md) · [Bekleyen sabit parametreli A8 deneyi](docs/a8_cv_protocol.md)
+
+[Bakım önerilerinin resmî kaynakları](docs/care_recommendations.md) · [Grad-CAM ve örtme duyarlılığı](docs/gradcam_plan.md) · [Model kartı taslağı](docs/model_card_draft.md) · [Saha testi planı](docs/field_test_plan.md)
+
 ## Omurga
 
 `efficientnet_b0` (timm, ImageNet, `ra` ağırlıkları). Ağırlıklar timm'in GitHub

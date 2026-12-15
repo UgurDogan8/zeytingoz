@@ -1,0 +1,5 @@
+label,md5,train_path,test_path
+healthy,13bac3c6ecac6f9ffc41b2e3d2be6280,Train1/Healthy/B-715.jpg,test/test/Healthy/B-715.jpg
+healthy,1e0e817e8ebfff25c6a698c08f556498,Train1/Healthy/IMG_20190729_171130.jpg,test/test/Healthy/IMG_20190729_171130.jpg
+aculus_olearius,3983d279d03da38b5c2b8295afb23f39,Train2/aculus_olearius/51.JPG,test/test/aculus_olearius/DSC_1492.JPG
+aculus_olearius,412bb30f63e0e9950961f61b41939bcf,Train2/aculus_olearius/38.JPG,test/test/aculus_olearius/A698.JPG

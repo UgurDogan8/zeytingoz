@@ -1,0 +1,5 @@
+md5,path,label,label_id,group_id,raw_label,is_primary,peer_md5,cosine_similarity
+b67980f6fc7e8d57ed12aa53a42c485c,test/test/Healthy/IMG_20190729_173201.jpg,healthy,0,1402,healthy,True,6fb665c4b0f680294e8325a4f07a76cf,0.973401026826
+6fb665c4b0f680294e8325a4f07a76cf,train3/train3/IMG_20190729_173159.jpg,peacock_spot,2,1402,peacock_spot,True,b67980f6fc7e8d57ed12aa53a42c485c,0.973401026826
+10ba22c6eb5a3ba9260db258ed4527ec,test/test/Healthy/IMG_20190729_173508.jpg,healthy,0,1405,healthy,True,045402a56409a609b5c368b615b73ec2,0.963299905351
+045402a56409a609b5c368b615b73ec2,train3/train3/IMG_20190729_173505.jpg,peacock_spot,2,1405,peacock_spot,True,10ba22c6eb5a3ba9260db258ed4527ec,0.963299905351
