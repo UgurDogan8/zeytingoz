@@ -1,0 +1,44 @@
+{
+  "threshold": 0.57,
+  "rule": "accuracy",
+  "target": 0.97,
+  "rule_text": "cevap verilen görüntülerde doğruluk >= 0,97 olan en düşük güven eşiği",
+  "confidence": "en yüksek sınıf olasılığı; güven >= eşik ise cevap verilir, altındaysa çekimser",
+  "candidates": {
+    "start": 0.4,
+    "stop": 0.99,
+    "step": 0.01,
+    "n": 60
+  },
+  "val_coverage": 0.9737903225806451,
+  "val_accuracy_answered": 0.9710144927536232,
+  "val_n_answered": 483,
+  "val_n": 496,
+  "val_accuracy_all": 0.9556451612903226,
+  "model": "logreg",
+  "params": {
+    "C": 0.03815823389432584,
+    "class_weight": null
+  },
+  "source": {
+    "method": "bayes",
+    "search_seed": 43,
+    "zero_based_trial": 5,
+    "file": "results/g10/cv_plan.json",
+    "source_commit": "7e6cfb2"
+  },
+  "calibration": "none (LogisticRegression.predict_proba)",
+  "trained_on": "train",
+  "n_train": 2313,
+  "model_seed": 42,
+  "test_loaded": false,
+  "dev_split": false,
+  "splits_sha256": "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1",
+  "embeddings_sha256": "36e3657eaa5201a31232b32d0b4be6122e964bfdba7b394efb52d00c4eeab0b9",
+  "git_commit": "4eff5cfcea78a9cf9c4841f336367c13e39b8530",
+  "timestamp": "2026-12-16T01:17:35",
+  "outputs": {
+    "curve": "abstention_curve_val.csv",
+    "figure": "results/figures/final_coverage_accuracy.png"
+  }
+}

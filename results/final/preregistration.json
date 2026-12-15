@@ -1,0 +1,184 @@
+{
+  "title": "ZeytinGöz holdout ön kaydı",
+  "document": "docs/holdout_preregistration.md",
+  "created": "2026-12-16T01:17:39",
+  "based_on_commit": "4eff5cfcea78a9cf9c4841f336367c13e39b8530",
+  "git_dirty": false,
+  "dev_split": false,
+  "final_model": {
+    "model": "logreg",
+    "label": "EfficientNet-B0 (dondurulmuş) + Lojistik Regresyon",
+    "backbone": {
+      "name": "efficientnet_b0",
+      "weights": "https://github.com/rwightman/pytorch-image-models/releases/download/v0.1-weights/efficientnet_b0_ra-3dd342df.pth",
+      "frozen": true,
+      "img_size": 224,
+      "embedding_dim": 1280
+    },
+    "params": {
+      "C": 0.03815823389432584,
+      "class_weight": null
+    },
+    "source": {
+      "method": "bayes",
+      "search_seed": 43,
+      "zero_based_trial": 5,
+      "file": "results/g10/cv_plan.json",
+      "source_commit": "7e6cfb2"
+    },
+    "calibration": "none",
+    "model_seed": 42,
+    "pipeline": {
+      "scaler": {
+        "copy": true,
+        "with_mean": true,
+        "with_std": true
+      },
+      "classifier": "LogisticRegression",
+      "classifier_params": {
+        "C": 0.03815823389432584,
+        "class_weight": null,
+        "dual": false,
+        "fit_intercept": true,
+        "intercept_scaling": 1,
+        "l1_ratio": 0.0,
+        "max_iter": 5000,
+        "n_jobs": null,
+        "penalty": "deprecated",
+        "random_state": 42,
+        "solver": "lbfgs",
+        "tol": 0.0001,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    "selection_evidence": {
+      "file": "results/model_selection/val_comparison.csv",
+      "train_cv_f1_macro_mean": 0.9590223653122012,
+      "train_cv_f1_macro_std": 0.006443157895818212,
+      "val": {
+        "accuracy": 0.9556451612903226,
+        "precision_macro": 0.9559076441295754,
+        "recall_macro": 0.9571618404164459,
+        "specificity_macro": 0.9769596628802405,
+        "f1_macro": 0.9563460011735874,
+        "f1_weighted": 0.9556169141889386,
+        "roc_auc_ovr": 0.9961337914102182
+      },
+      "n_val": 496
+    }
+  },
+  "training": {
+    "fit_on": "train+val",
+    "n_train": 2313,
+    "n_val": 496,
+    "n_fit": 2809,
+    "test": {
+      "n": 497,
+      "single_use": true
+    }
+  },
+  "thresholds": {
+    "abstention": {
+      "threshold": 0.57,
+      "rule_text": "cevap verilen görüntülerde doğruluk >= 0,97 olan en düşük güven eşiği",
+      "candidates": {
+        "start": 0.4,
+        "stop": 0.99,
+        "step": 0.01,
+        "n": 60
+      },
+      "selected_on": "val (model train'de eğitildi)",
+      "val_coverage": 0.9737903225806451,
+      "val_accuracy_answered": 0.9710144927536232,
+      "file": "results/final/abstention_threshold.json",
+      "note": "Holdout'ta model train+val ile yeniden eğitilir; eşik değişmeden uygulanır."
+    },
+    "ood": {
+      "threshold": 0.30764320492744446,
+      "k": 10,
+      "percentile": 99.0,
+      "reference": "train embedding'leri (2313)",
+      "rule": "val skorlarının 99. persentili; skor > eşik ise OOD",
+      "file": "app/ood_threshold.json"
+    }
+  },
+  "hashes": {
+    "data": {
+      "embeddings": {
+        "path": "data/processed/embeddings_efficientnet_b0.npy",
+        "sha256": "36e3657eaa5201a31232b32d0b4be6122e964bfdba7b394efb52d00c4eeab0b9"
+      },
+      "embeddings_index": {
+        "path": "data/processed/embeddings_efficientnet_b0_index.csv",
+        "sha256": "24fd66be3fb11c062764851c209db68da7fdec4bd0d5c2b3efcb4a65fd5ad6ee"
+      },
+      "splits": {
+        "path": "data/processed/splits.csv",
+        "sha256": "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1"
+      },
+      "ood_threshold": {
+        "path": "app/ood_threshold.json",
+        "sha256": "153ce3195456584c7b23ab6d3a37524b8324debb3784582ceba9b6b694966384"
+      },
+      "abstention_threshold": {
+        "path": "results/final/abstention_threshold.json",
+        "sha256": "51107ec74c74591b8e3adde90d5278b32931fabd361b596dc164a39b0a26cce8"
+      }
+    },
+    "code": {
+      "scripts/evaluate_holdout.py": "1758a1ae8eb22aa9c74db4db17474047d2dc6732438687fb35df8a20de7a6ff1",
+      "src/zeytingoz/holdout.py": "325176b64c488e13e6090d35d420583360c7f0fe3659156e18753c6e82d9341a",
+      "src/zeytingoz/metrics.py": "cd38323feb6d01f451f5eb51055e267caeb15f006512aee88c081feb00247a71",
+      "src/zeytingoz/calibration.py": "61fb1ea859534aff55084a82a4b9327779ba44d17743daf9682f498b85f21232",
+      "src/zeytingoz/models.py": "bc2c9d541f2400fb6ebd18d11d73f576028a53226b6228a061a786c9e064b4a9",
+      "src/zeytingoz/ood.py": "1c21a1e29167be0e793caca741548195283700041175a989b07a007c4c82509e",
+      "src/zeytingoz/data.py": "dca6afab0930a5e9b1e37dffe85889b3db3eae2a62ded2b140229b14514fb57c"
+    },
+    "note": "sha256; metin dosyalarında satır sonları LF'ye normalize (git'teki içerikle aynı)."
+  },
+  "statistics": {
+    "bootstrap": {
+      "unit": "group_id",
+      "repeats": 1000,
+      "seed": 42,
+      "level": 0.95,
+      "method": "percentile",
+      "resampling": "test gruplarını iadeli, grup sayısı kadar çek; gruptaki tüm görüntüler birlikte"
+    },
+    "ece_bins": 15,
+    "prediction": "en yüksek olasılıklı sınıf (eşiksiz); çekimser kalma ve OOD ayrı raporlanır"
+  },
+  "reports": [
+    "doğruluk",
+    "makro ve ağırlıklı kesinlik, duyarlılık, F1",
+    "sınıf bazlı özgüllük (sağlıklı, Aculus olearius, halkalı leke)",
+    "ROC-AUC (bire karşı hepsi, makro)",
+    "karmaşıklık matrisi (sayı ve satıra göre oran)",
+    "sınıf başına ROC eğrileri",
+    "yukarıdaki skalerlerin her biri için group_id düzeyinde bootstrap %95 güven aralığı",
+    "seçilen çekimser kalma eşiğinde kapsama ve cevap verilenlerde doğruluk (güven aralığıyla)",
+    "test görüntülerinde OOD yanlış red oranı (güven aralığıyla)",
+    "ECE (15 eşit genişlikte kutu, en yüksek olasılık üzerinden; güven aralığıyla)"
+  ],
+  "outputs": [
+    "results/holdout/metrics.json",
+    "results/holdout/bootstrap_ci.csv",
+    "results/holdout/confusion_matrix.png",
+    "results/holdout/roc_curves.png",
+    "results/holdout/test_predictions.csv",
+    "results/holdout_log.csv"
+  ],
+  "command": "python scripts/evaluate_holdout.py --model logreg --params '{\"C\": 0.03815823389432584, \"class_weight\": null}'",
+  "rules": [
+    "Holdout sonucu ne çıkarsa çıksın model, hiperparametreler, çekimser kalma eşiği, OOD eşiği ve ön işleme değiştirilmez; sonuçlar olduğu gibi raporlanır.",
+    "Test bölmesi tek kez kullanılır; her kullanım results/holdout_log.csv'ye test yüklenmeden önce yazılır.",
+    "Holdout sonrası yapılacak her ek analiz 'ön kayıt dışı (keşifsel)' olarak etiketlenir.",
+    "Ön kayıttan sapma gerekirse (ör. kod hatası) sapma ve gerekçesi rapora yazılır; eski ön kayıt silinmez."
+  ],
+  "data_decisions": [
+    "3.306 tekil görüntünün tamamı tutuldu; hiçbir görüntü çıkarılmadı.",
+    "Etiket gürültüsü şüphesi olan 4 görüntünün (1402 ve 1405 grupları, hepsi train'de) arşiv etiketi korundu.",
+    "1744 ve 1745 gruplarının birleştirilmesi A9 bölmesinde uygulanmış durumda (data/manual_group_merges.csv)."
+  ]
+}

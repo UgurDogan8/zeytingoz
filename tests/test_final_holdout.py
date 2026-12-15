@@ -43,6 +43,18 @@ def test_abstention_grid_is_040_to_099_step_001():
     assert np.allclose(np.diff(grid), 0.01)
 
 
+def test_committed_preregistration_matches_threshold_files():
+    prereg = json.loads((config.ROOT / "results" / "final" / "preregistration.json").read_text(encoding="utf-8"))
+    abstention = json.loads((config.ROOT / "results" / "final" / "abstention_threshold.json").read_text(encoding="utf-8"))
+    ood = json.loads(config.OOD_THRESHOLD_JSON.read_text(encoding="utf-8"))
+    assert prereg["thresholds"]["abstention"]["threshold"] == abstention["threshold"]
+    assert prereg["thresholds"]["ood"]["threshold"] == ood["threshold"]
+    assert prereg["training"] == {"fit_on": "train+val", "n_train": 2313, "n_val": 496, "n_fit": 2809,
+                                  "test": {"n": 497, "single_use": True}}
+    assert not prereg["dev_split"] and not abstention["test_loaded"]
+    assert set(prereg["hashes"]["data"]) == set(H.PINNED_DATA) and set(prereg["hashes"]["code"]) == set(H.PINNED_CODE)
+
+
 # --- Özetler ve ön kayıt doğrulaması --------------------------------------------------
 def test_content_sha256_ignores_line_endings_only_for_text(tmp_path):
     lf, crlf = tmp_path / "a.json", tmp_path / "b.json"
