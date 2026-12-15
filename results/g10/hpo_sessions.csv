@@ -1,0 +1,7 @@
+method,session,started_at,finished_at,completed_at_start,completed_at_finish,completed_at_next_checkpoint,session_wall_seconds,reported_total_minutes,status,source
+grid,1,2026-12-14T14:12:15+03:00,2026-12-14T14:15:49+03:00,0,21,,214.36,,interrupted,omer_hpo_run/launcher.log
+grid,2,2026-12-14T14:57:36+03:00,,21,,29,,,finish_record_missing,omer_hpo_run/launcher.log
+grid,3,2026-12-14T15:12:03+03:00,2026-12-14T15:55:24+03:00,29,110,,2600.387,,finished,omer_hpo_run/launcher.log
+random,1,2026-12-14T15:55:24+03:00,2026-12-14T18:07:14+03:00,0,294,,7910.068,,interrupted,omer_hpo_run/launcher.log
+random,2,2026-12-14T19:30:43+03:00,2026-12-14T21:18:13+03:00,294,550,,6449.549,,finished,omer_hpo_run/launcher.log
+bayes,reported_total,,,,550,,,297.7,commit_report_total,git commit 4d04749

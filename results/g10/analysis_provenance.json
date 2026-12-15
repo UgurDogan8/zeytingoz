@@ -1,0 +1,46 @@
+{
+  "scientific_protocol_hash": "de364cd7b05bd9662e107a825b022b2e4a35f3d3d353a91210d095b18113d330",
+  "counts": {
+    "random": 550,
+    "bayes": 550,
+    "grid": 110
+  },
+  "a9_raw_sha256": {
+    "approved_a9_split_raw_sha256": "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1",
+    "active_split_raw_sha256": "bf89975d82fce100525cbfd99e7e783f8f36ffd777199a9538bfc551a5b4cec1",
+    "embedding_index_raw_sha256": "24fd66be3fb11c062764851c209db68da7fdec4bd0d5c2b3efcb4a65fd5ad6ee"
+  },
+  "knn_best_bayes_params": {
+    "metric": "cosine",
+    "n_neighbors": 4,
+    "weights": "distance"
+  },
+  "knn_best_bayes_in_exact_grid": false,
+  "relevant_hpo_sha256": {
+    "results/hpo/bayes/bayes_results.csv": "1e4faaf690804e2afca29b0ec03f839b7c7ff2209d698eea9751429509e243cf",
+    "results/hpo/bayes/environment.json": "ed51fc442a6b5a3bdc64aec527a6e22215ea321d31043c9c47ced3b093e4a3b1",
+    "results/hpo/bayes/optuna.db": "c986504ab82a0a7badf01df2d6da989472399f0798765a66ed26c422fd0f2304",
+    "results/hpo/bayes/protocol_manifest.json": "d3560e0a63c15f4e3b4c8ac00d9118eda890b626837f27abc75e1dda705cdad2",
+    "results/hpo/grid/environment.json": "3fc1e3a68651e3201d62021756a6e092dd7214bf7a344ebc59bfe4fe33ad613d",
+    "results/hpo/grid/grid_results.csv": "e98e91f3f6de9d320c86a797e3f8e97b55610acb739fba87d6d4b4fa89bf0a80",
+    "results/hpo/grid/protocol_manifest.json": "99abc060b3a585e7df6064455b14ff28acb5ca8e589c523fec4fd69627fe06d0",
+    "results/hpo/random/environment.json": "6ec27c5176cebf549ccd95bdcba0b684615d134f9939849a63c4b4f98ed25e70",
+    "results/hpo/random/protocol_manifest.json": "c2ef9191cf7e80392c2af6a6e93fc2a20a2f5cb0d730516980a57e8b34c2bbe9",
+    "results/hpo/random/random_results.csv": "ec09d89894f1b50888956938286fec62413f5e40411863d1d2b68a8e48114068"
+  },
+  "library_versions": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2",
+    "matplotlib": "3.11.2",
+    "scikit-learn": "1.9.1"
+  },
+  "wilcoxon": {
+    "method": "exhaustive_sign_permutation",
+    "alternative": "two-sided",
+    "zero_method": "wilcox",
+    "difference_decimals": 12,
+    "adjustment": "Holm",
+    "hypotheses": 6
+  }
+}

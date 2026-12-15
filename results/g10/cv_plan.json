@@ -1,0 +1,47 @@
+{
+  "source_commit": "7e6cfb2",
+  "scientific_protocol_hash": "de364cd7b05bd9662e107a825b022b2e4a35f3d3d353a91210d095b18113d330",
+  "split": "official_a9_train",
+  "n_train": 2313,
+  "n_features": 1280,
+  "n_groups": 2125,
+  "objective": "f1_macro_mean",
+  "selection_order": ["highest_full_precision_score", "grid_random_bayes", "lowest_search_seed", "lowest_zero_based_trial"],
+  "cv": {
+    "splitter": "StratifiedGroupKFold",
+    "n_splits": 5,
+    "shuffle": true,
+    "cv_seeds": [43, 44, 45, 46, 47],
+    "model_seed": 42,
+    "native_threads": 1,
+    "timing_repeat_seed": 43,
+    "timing_repeat_n_jobs": 1,
+    "other_repeats_n_jobs": 2,
+    "timing_warmup_rows_per_fold": 4,
+    "timing_rows_per_fold": 16
+  },
+  "b5_pair": [
+    {
+      "model": "mlp",
+      "method": "bayes",
+      "search_seed": 43,
+      "zero_based_trial": 7,
+      "params": {"alpha": 0.08965886052007808, "batch_size": 128, "hidden_layer_sizes": "256", "learning_rate_init": 0.00034135350470595576}
+    },
+    {
+      "model": "logreg",
+      "method": "bayes",
+      "search_seed": 43,
+      "zero_based_trial": 5,
+      "params": {"C": 0.03815823389432584, "class_weight": null}
+    }
+  ],
+  "b5_analysis": {
+    "pair_rule": "two highest model-level HPO winners, fixed before new CV",
+    "difference_direction": "mlp_minus_logreg",
+    "test": "two_sided_corrected_repeated_k_fold_t",
+    "ratio": "arithmetic_mean_of_fold_validation_to_fit_sample_count_ratios",
+    "confidence_level": 0.95,
+    "interpretation": "exploratory_post_selection"
+  }
+}
