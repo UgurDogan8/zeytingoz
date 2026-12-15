@@ -451,14 +451,15 @@ python scripts/leakage_cv.py             # gruplu vs grupsuz CV -> results/leaka
 sabit seed'le her katta aynı rastgele diziyi ürettiği için kat std'si küçük görünür; asıl
 belirsizlik seed'ler arasındadır (özet satırındaki std ikisini birlikte içerir).
 
-**Sızıntı deneyi:** Bayes'in en iyi logreg konfigürasyonu sabit, 5 seed; aynı model
-`StratifiedGroupKFold(group_id)` ve grupları yok sayan `StratifiedKFold` ile değerlendirilir.
-Grupsuz CV'de test görüntülerinin ~%13'ünün train katında aynı yaprağın kopyası vardır ve
-skorlar yapay olarak yükselir (macro-F1 +0,53 puan); gruplu CV'nin gerekçesi budur.
+**Sabit parametreli A8 deneyi.** Resmî A9 train’de lojistik regresyonla (`C=1.0`)
+gruplu macro-F1 0,953621, grupsuz macro-F1 0,960393 oldu. Grupsuz CV’de doğrulama
+görünümlerinin %12,89’u eğitimle grup paylaştı. Gruplu CV’de ortak grup sayısı sıfırdı.
+Bölücüler kat bileşimlerini de değiştirdiği için +0,6772 yüzde puanlık farkın ne
+kadarının grup kesişimine bağlı olduğu belirlenemedi. [A8 raporu](docs/duplicate_report.md) · [Bayes ayarlı önceki deney](results/leakage/cv_grouped_vs_ungrouped.csv)
 
 Ön işleme adımlarının ayrıntısı ve arka plan kısayolu bulgusu: `docs/on_isleme.md`.
 
-[EDA notebook’u](notebooks/01_eda.ipynb) · [Aykırı değer notebook’u](notebooks/02_outliers.ipynb) · [Resmî A9 bölmesi](docs/report_sections/03_resmi_a9_veri_bolmesi.md) · [Bekleyen sabit parametreli A8 deneyi](docs/a8_cv_protocol.md)
+[EDA notebook’u](notebooks/01_eda.ipynb) · [Aykırı değer notebook’u](notebooks/02_outliers.ipynb) · [Resmî A9 bölmesi](docs/report_sections/03_resmi_a9_veri_bolmesi.md) · [Sabit parametreli A8 protokolü ve çalıştırma kaydı](docs/a8_cv_protocol.md)
 
 [Bakım önerilerinin resmî kaynakları](docs/care_recommendations.md) · [Grad-CAM ve örtme duyarlılığı](docs/gradcam_plan.md) · [Model kartı taslağı](docs/model_card_draft.md) · [Saha testi planı](docs/field_test_plan.md)
 
