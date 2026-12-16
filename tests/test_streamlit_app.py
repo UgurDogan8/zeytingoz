@@ -81,6 +81,25 @@ def test_confident_prediction_shows_label_and_care(class_id, label, make_bundle,
     assert all(source in _texts(at.caption) for source in entries[label]["sources"])
 
 
+def test_abstention_caption_uses_final_threshold_and_test_accuracy(make_bundle, monkeypatch, no_results):
+    at = _click_example(make_bundle("logreg"), monkeypatch)
+    holdout = json.loads(config.HOLDOUT_METRICS_JSON.read_text(encoding="utf-8"))["preregistered"]
+    accuracy = holdout["metrics"]["abstention_accuracy_answered"]["estimate"]  # 477 / 490
+    assert f"{accuracy * 100:.1f}" == "97.3"
+    assert ("Güven %57'nin altındaysa uygulama çekimser kalır (eşik doğrulama bölmesinde seçildi; "
+            "testte cevap verilen görüntülerde doğruluk %97,3).") in _texts(at.caption)
+    assert "geçicidir" not in _texts(at.caption)
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_dev_model_warning_only_for_dev_bundle(dev, make_bundle, monkeypatch, no_results):
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
+    monkeypatch.setattr(inference.Predictor, "is_dev", property(lambda self: dev))
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    assert not at.exception
+    assert ("geliştirme modeli" in _texts(at.warning)) == dev
+
+
 def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_results, ood_threshold):
     ood_threshold["threshold"] = ALWAYS_OOD
     # Hep %100 "healthy" diyen model: OOD olmasaydı güvenle teşhis koyardı

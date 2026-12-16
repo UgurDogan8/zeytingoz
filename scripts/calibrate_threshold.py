@@ -9,8 +9,8 @@
 2. Seçilen yöntem için kapsama–doğruluk eğrisi ve önceden belirlenmiş kuralla eşik:
    --rule accuracy --target 0.97  (varsayılan) doğruluk >= %97 olan EN DÜŞÜK eşik
    --rule coverage --target 0.90  kapsama >= %90 olan EN YÜKSEK eşik
-3. Eşik ve gerekçesi results/calibration/abstain_threshold.json'a yazılır; config.ABSTAIN_THRESHOLD
-   bu dosyayı okur. Geçici bölmede çıktılar results/dev/calibration/ altına gider ve uygulamayı etkilemez.
+3. Eşik ve gerekçesi results/calibration/abstain_threshold.json'a yazılır. Uygulama bu dosyayı OKUMAZ:
+   config.ABSTAIN_THRESHOLD ön kayıttaki results/final/abstention_threshold.json'u (0,57) okur. Geçici bölmede çıktılar results/dev/calibration/ altına gider ve uygulamayı etkilemez.
 
 Son model aynı kalibrasyonla paketlenmeli: evaluate_holdout.py --calibration <seçilen yöntem>.
 

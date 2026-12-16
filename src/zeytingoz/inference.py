@@ -59,12 +59,23 @@ _RELEASE_URL = re.compile(
 
 
 def default_model_source() -> str:
-    """Yüklenecek paket: ZEYTINGOZ_MODEL > yerel geliştirme modeli > GitHub Release (deploy)."""
+    """Yüklenecek paket: ZEYTINGOZ_MODEL > yerel final paket > GitHub Release'teki final paket (deploy).
+
+    Yerel final paket ve Release, config.MODEL_RELEASE'teki aynı sha256 ile doğrulanır (Predictor.load).
+    Geçici geliştirme modeli (models/dev_logreg.joblib) varsayılan DEĞİLDİR; yalnızca ZEYTINGOZ_MODEL ile.
+    """
     if os.environ.get(config.MODEL_ENV_VAR):
         return os.environ[config.MODEL_ENV_VAR]
-    if config.DEV_MODEL_PATH.exists():
-        return str(config.DEV_MODEL_PATH)
+    if config.FINAL_MODEL_PATH.exists():
+        return str(config.FINAL_MODEL_PATH)
     return config.model_release_url()
+
+
+def is_final_release_source(source) -> bool:
+    """Kaynak, config.MODEL_RELEASE'teki final paket mi (Release adresi ya da yerel kopyası)?"""
+    if str(source) == config.model_release_url():
+        return True
+    return not is_url(source) and Path(source).resolve() == Path(config.FINAL_MODEL_PATH).resolve()
 
 
 def is_url(source) -> bool:
@@ -232,12 +243,13 @@ class Predictor:
     ) -> "Predictor":
         """Paketi yerel yoldan veya URL'den yükler. source verilmezse default_model_source().
 
-        config.MODEL_RELEASE'teki adres yüklenirken sha256 oradan alınır (doğrulama her zaman açık).
+        config.MODEL_RELEASE'teki adres ya da yerel kopyası (config.FINAL_MODEL_PATH) yüklenirken sha256
+        oradan alınır (doğrulama her zaman açık).
         token verilmezse GITHUB_TOKEN ortam değişkenine bakılır.
         ood verilirse her tahmine ood_score ve is_ood eklenir (dedektör paketin parçası değildir).
         """
         source = str(source or default_model_source())
-        if sha256 is None and source == config.model_release_url():
+        if sha256 is None and is_final_release_source(source):
             sha256 = config.MODEL_RELEASE["sha256"]
         if is_url(source):
             token = token or os.environ.get(config.GITHUB_TOKEN_KEY) or None

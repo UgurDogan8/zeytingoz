@@ -5,7 +5,8 @@
 - Alt kümeler dosya adı önekinden: telefon_, bitki_, nesne_ (data/ood/SOURCES.md); ayrıca toplam.
 - Her OOD görüntüsü uygulamadaki yoldan geçer (Predictor.predict): ood_score, is_ood ve
   sınıflandırıcının tahmini + güveni. Sınıflandırıcı varsayılan model paketidir (ZEYTINGOZ_MODEL
-  veya models/dev_logreg.joblib); OOD skoru modelden bağımsızdır, tahmin sütunları değildir.
+  ya da final paket, model-v1); OOD skoru modelden bağımsızdır, tahmin sütunları değildir.
+  Holdout'tan sonra final paketle üretilen tahmin sütunları KEŞİFSELDİR (ön kayıt dışı).
 - --wood ile verilen görüntülerde (ahşap yüzey) tahmin edilen sınıf dağılımı ayrıca raporlanır:
   EDA'daki "ahşap masa -> ~%91 sağlıklı" arka plan kısayolunun kontrolü.
 - Yanlış red oranı val'den ölçülür; seçili eşikte ~%1 tanım gereğidir (iyimser).

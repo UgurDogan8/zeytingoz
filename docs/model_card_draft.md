@@ -34,7 +34,7 @@ Görüntü, EXIF yönü düzeltilip RGB’ye çevrildikten sonra kırpılmadan b
 
 Upstream, telefon, başka bitki yaprağı ve nesne/sahne alt kümelerinden toplam 67 OOD görüntüsünü değerlendirdi. A9 val, eşik belirleme ve dağılım içi karşılaştırma için kullanıldı. Kampüs saha doğrulaması bekliyor. [Upstream OOD değerlendirmesi](../results/ood/ood_eval.csv) · [Saha testi planı](field_test_plan.md)
 
-Bu çalışmanın görüntü bazlı CSV’sindeki sınıf ve güven sütunları `logreg (dev)` paketinden geldi. OOD skorları ise dondurulmuş omurgaya ve train referans indeksine dayanır. [Görüntü bazlı OOD kaydı](../results/ood_predictions.csv) · [Dev model ve holdout denetimi](dev_model_holdout_audit.md)
+Görüntü bazlı CSV’deki sınıf ve güven sütunları, holdout’tan sonra final paketle (`logreg (final)`, model-v1) yeniden üretildi; önceki sürüm `logreg (dev)` paketindendi. OOD skorları ve kararları dondurulmuş omurgaya ve train referans indeksine dayanır, değişmedi. **Keşifsel (ön kayıt dışı):** bu tablo ön kayıtlı holdout sonuçlarının parçası değildir. [Görüntü bazlı OOD kaydı](../results/ood_predictions.csv) · [Dev model ve holdout denetimi](dev_model_holdout_audit.md)
 
 ## Değerlendirme
 

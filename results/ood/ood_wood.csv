@@ -1,3 +1,3 @@
 group,n,files,n_healthy,n_aculus_olearius,n_peacock_spot,share_healthy,mean_confidence,n_is_ood
-Ahşap yüzey,4,telefon_02 telefon_03 telefon_05 telefon_10,0,1,3,0.0,0.8007969707250595,4
-Diğer telefon,11,telefon_01 telefon_04 telefon_06 telefon_07 telefon_08 telefon_09 telefon_11 telefon_12 telefon_13 telefon_14 telefon_15,0,7,4,0.0,0.8762717788869684,11
+Ahşap yüzey,4,telefon_02 telefon_03 telefon_05 telefon_10,0,2,2,0.0,0.8022653013467789,4
+Diğer telefon,11,telefon_01 telefon_04 telefon_06 telefon_07 telefon_08 telefon_09 telefon_11 telefon_12 telefon_13 telefon_14 telefon_15,0,4,7,0.0,0.8923522396521135,11

@@ -49,33 +49,41 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 # --- Tahmin (uygulama / API) ----------------------------------------------
 # Hangi model paketinin yükleneceği: yerel yol veya URL (ör. GitHub Release).
-# Ortam değişkeni ile değiştirilir; verilmezse geçici geliştirme modeli kullanılır.
+# Varsayılan FINAL pakettir (inference.default_model_source): ZEYTINGOZ_MODEL > yerel final paket
+# (sha256 doğrulanır) > MODEL_RELEASE. Geçici geliştirme modeli yalnızca ZEYTINGOZ_MODEL ile seçilir.
 MODEL_ENV_VAR = "ZEYTINGOZ_MODEL"
 DEV_MODEL_PATH = MODELS_DIR / "dev_logreg.joblib"
 MODEL_CACHE_DIR = MODELS_DIR / "cache"  # URL'den indirilen paketler
 # Deploy'da kullanılan paket: GitHub Release'teki dosya ve sha256 özeti TEK BURADA.
 # Model değişince yeni dosyayı Release'e yükleyip yalnızca bu sözlüğü güncelleyin.
+# model-v1: holdout çalıştırmasının (962b0c8) train+val ile eğittiği final lojistik regresyon;
+# ön kayıt 02921bd. model-dev (geçici paket) Release'te durur, varsayılan değildir.
 MODEL_RELEASE = {
     "repo": "UgurDogan8/zeytingoz",
-    "tag": "model-dev",
-    "asset": "dev_logreg.joblib",
-    "sha256": "db316bf9cdd0d15c9385f9241e2280aeb3402e957eff7f79a003c6e3fa7a8d56",
+    "tag": "model-v1",
+    "asset": "final_logreg.joblib",
+    "sha256": "73488cf5be938d24568296115b06c27e37494b92f493cd1cc6d7ab6a00696680",
 }
+FINAL_MODEL_PATH = MODELS_DIR / MODEL_RELEASE["asset"]  # holdout'un yazdığı yerel kopya (git dışı)
 # Repo gizli olduğu için Release dosyası token'la indirilir (Streamlit secrets veya ortam değişkeni).
 GITHUB_TOKEN_KEY = "GITHUB_TOKEN"
-# Güven bu eşiğin altındaysa uygulama "Emin değilim" der. Eşik scripts/calibrate_threshold.py
-# ile val bölmesinden seçilir ve CALIBRATION_JSON'a yazılır; dosya yoksa geçici değer 0.60.
-# Yalnızca GERÇEK bölmenin JSON'u okunur (geçici bölmeninki results/dev/ altındadır).
+# Güven bu eşiğin altındaysa uygulama "Emin değilim" der. Final eşik (0,57) ön kayıtlı kuralla
+# yalnızca val'de seçildi (scripts/select_abstention_threshold.py) ve ön kayıtta sabitlendi.
+# Dosya yoksa geçici değer 0.60. Geçici bölmenin JSON'u (results/dev/ altında) kabul edilmez.
 DEFAULT_ABSTAIN_THRESHOLD = 0.60
-CALIBRATION_JSON = RESULTS_DIR / "calibration" / "abstain_threshold.json"
+ABSTAIN_THRESHOLD_JSON = RESULTS_DIR / "final" / "abstention_threshold.json"
+# Resmî holdout sonucu (tek kullanım); arayüz eşiğin testteki karşılığını buradan gösterir.
+HOLDOUT_METRICS_JSON = RESULTS_DIR / "holdout" / "metrics.json"
 
 
-def load_abstain_threshold(path: Path = CALIBRATION_JSON) -> float:
+def load_abstain_threshold(path: Path = ABSTAIN_THRESHOLD_JSON) -> float:
     if not Path(path).exists():
         return DEFAULT_ABSTAIN_THRESHOLD
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("dev_split"):
         raise ValueError(f"{path} geçici bölmeyle üretilmiş; uygulamada kullanılamaz.")
+    if data.get("test_loaded"):
+        raise ValueError(f"{path} test bölmesi yüklenerek seçilmiş; uygulamada kullanılamaz.")
     threshold = float(data["threshold"])
     if not 0.0 < threshold < 1.0:
         raise ValueError(f"{path}: eşik (0, 1) aralığında olmalı, gelen {threshold}.")

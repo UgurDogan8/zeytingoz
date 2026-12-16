@@ -121,20 +121,39 @@ def test_load_from_url_downloads_once_and_verifies_hash(http_server, tmp_path, j
 
 def test_default_model_source_order(monkeypatch, tmp_path):
     monkeypatch.delenv(config.MODEL_ENV_VAR, raising=False)
-    dev = tmp_path / "dev_logreg.joblib"
+    dev, final = tmp_path / "dev_logreg.joblib", tmp_path / "final_logreg.joblib"
     monkeypatch.setattr(config, "DEV_MODEL_PATH", dev)
-    assert default_model_source() == config.model_release_url()  # yerel model yok -> Release
+    monkeypatch.setattr(config, "FINAL_MODEL_PATH", final)
     dev.write_bytes(b"x")
-    assert default_model_source() == str(dev)  # yerel geliştirme modeli varsa o
+    assert default_model_source() == config.model_release_url()  # dev paket varsayılan değil -> Release
+    final.write_bytes(b"x")
+    assert default_model_source() == str(final)  # yerel final paket varsa o (sha256 doğrulanır)
     monkeypatch.setenv(config.MODEL_ENV_VAR, "https://example.com/m.joblib")
     assert default_model_source() == "https://example.com/m.joblib"  # ortam değişkeni hepsinden önce
 
 
-def test_model_release_config_is_consistent():
+def test_model_release_is_final_model_v1():
     url = config.model_release_url()
-    assert url.startswith("https://github.com/") and url.endswith("/" + config.MODEL_RELEASE["asset"])
-    assert len(config.MODEL_RELEASE["sha256"]) == 64
-    assert "dev" in config.MODEL_RELEASE["asset"]  # geçici model; gerçeği gelince değişecek
+    assert url == "https://github.com/UgurDogan8/zeytingoz/releases/download/model-v1/final_logreg.joblib"
+    assert config.MODEL_RELEASE["sha256"] == "73488cf5be938d24568296115b06c27e37494b92f493cd1cc6d7ab6a00696680"
+    assert config.FINAL_MODEL_PATH.name == config.MODEL_RELEASE["asset"]
+    if config.FINAL_MODEL_PATH.exists():  # models/ git dışı; yerel kopya varsa Release'tekiyle aynı olmalı
+        predictor = Predictor.load()
+        assert predictor.meta["purpose"] == "final" and predictor.meta["trained_on"] == "train+val"
+        assert not predictor.is_dev and predictor.params == {"C": 0.03815823389432584, "class_weight": None}
+
+
+def test_local_final_bundle_is_sha256_verified(make_bundle, monkeypatch, tmp_path):
+    monkeypatch.delenv(config.MODEL_ENV_VAR, raising=False)
+    final = tmp_path / "final_logreg.joblib"
+    final.write_bytes(make_bundle("logreg").read_bytes())
+    monkeypatch.setattr(config, "FINAL_MODEL_PATH", final)
+    monkeypatch.setattr(config, "MODEL_RELEASE", {**config.MODEL_RELEASE, "sha256": "0" * 64})
+    with pytest.raises(ValueError, match="sha256"):
+        Predictor.load()  # yerel kopya değiştirilmişse yüklenmez
+    monkeypatch.setattr(config, "MODEL_RELEASE", {**config.MODEL_RELEASE,
+                                                  "sha256": hashlib.sha256(final.read_bytes()).hexdigest()})
+    assert Predictor.load().model_name == "logreg"
 
 
 def test_uncertainty_and_top_k():

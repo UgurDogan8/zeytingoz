@@ -120,6 +120,15 @@ def test_config_reads_only_real_calibration_json(tmp_path):
     path.write_text(json.dumps({"threshold": 1.5, "dev_split": False}), encoding="utf-8")
     with pytest.raises(ValueError, match="aralığında"):
         config.load_abstain_threshold(path)
+    path.write_text(json.dumps({"threshold": 0.5, "dev_split": False, "test_loaded": True}), encoding="utf-8")
+    with pytest.raises(ValueError, match="test bölmesi"):
+        config.load_abstain_threshold(path)
+
+
+def test_app_threshold_is_preregistered_final_threshold():
+    assert config.ABSTAIN_THRESHOLD_JSON == config.ROOT / "results" / "final" / "abstention_threshold.json"
+    prereg = json.loads((config.ROOT / "results" / "final" / "preregistration.json").read_text(encoding="utf-8"))
+    assert config.ABSTAIN_THRESHOLD == prereg["thresholds"]["abstention"]["threshold"] == 0.57
 
 
 # --- Script -------------------------------------------------------------------------

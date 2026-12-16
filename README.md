@@ -290,9 +290,11 @@ python scripts/calibrate_threshold.py --model svm --params '{"C": 10, "gamma": 0
   (fark 0,005'ten küçükse daha basit olan).
 - Kapsama–doğruluk eğrisinden eşik **önceden belirlenmiş kuralla** seçilir. Varsayılan:
   cevap verilen örneklerde doğruluk ≥ %97 olan en düşük eşik.
-- Sonuç `results/calibration/abstain_threshold.json`; `config.ABSTAIN_THRESHOLD` bu dosyayı
-  okur (yoksa 0,60). Son model **aynı kalibrasyonla** paketlenmelidir:
+- Sonuç `results/calibration/abstain_threshold.json`. Son model **aynı kalibrasyonla** paketlenmelidir:
   `evaluate_holdout.py ... --calibration <seçilen yöntem>` (uyuşmazsa script uyarır).
+- **Uygulamadaki final eşik 0,57'dir:** `config.ABSTAIN_THRESHOLD`, ön kayıtta sabitlenen
+  `results/final/abstention_threshold.json`'u okur (yoksa 0,60; geçici bölmeyle ya da test yüklenerek
+  seçilmiş dosyayı reddeder). Eşik val'de seçildi; testte cevap verilen görüntülerde doğruluk %97,3.
 
 ## Dağılım dışı (OOD) koruması
 
@@ -316,7 +318,8 @@ kaynaklar `data/ood/SOURCES.md`) ve şunları yazar: `results/ood/ood_eval.csv` 
 yakalama ve yanlış red; val %95 persentili yalnızca bilgi sütunu), `results/ood_predictions.csv`
 (görüntü başına skor, karar, sınıflandırıcı tahmini), `results/ood/ood_wood.csv` (ahşap yüzey
 fotoğraflarında tahmin dağılımı) ve `results/figures/ood_scores.png`. OOD seti eşik seçiminde
-kullanılmaz. Embedding dosyası ya da train bölmesi
+kullanılmaz. **Keşifsel (ön kayıt dışı):** `results/ood_predictions.csv` ve `results/ood/ood_wood.csv`'deki sınıf ve güven sütunları, holdout'tan sonra final paketle (`logreg (final)`, model-v1) yeniden üretildi. OOD skorları ve kararları (`ood_score`, `is_ood`, `is_ood_p95`) sınıflandırıcıdan bağımsızdır ve değişmedi. Bu tablo ön kayıtlı holdout sonuçlarının parçası değildir; yaprak olmayan görüntülerde modelin ne dediğini gösteren betimsel bir kontroldür.
+ Embedding dosyası ya da train bölmesi
 değişirse uygulama eski eşiği kullanmaz, açılışta hata verir: eşiği yeniden hesaplayın.
 
 ## Metrikler
@@ -330,16 +333,21 @@ Model paketi tek bir `.joblib` dosyasıdır: EfficientNet-B0 ağırlıkları + e
 sınıflandırıcı Pipeline'ı (`src/zeytingoz/inference.py`). Görüntü ön işlemesi
 embedding çıkarmayla aynı koddan gelir (`src/zeytingoz/features.py`).
 
+**Final model (varsayılan).** `model-v1` Release'indeki `final_logreg.joblib`: dondurulmuş
+EfficientNet-B0 + lojistik regresyon, holdout çalıştırmasında (`962b0c8`) train+val ile eğitildi.
+Ön kayıt `02921bd`, sha256 `73488cf5be938d24568296115b06c27e37494b92f493cd1cc6d7ab6a00696680`.
+
 **Geçici geliştirme modeli.** Arayüz geliştirmek için tüm 3.306 görüntüyle (test
-dahil) eğitilir; skorları **raporda kullanılmaz**, dosya adında `dev` geçer:
+dahil) eğitilir; skorları **raporda kullanılmaz**, dosya adında `dev` geçer. Artık varsayılan
+değildir; yalnızca `ZEYTINGOZ_MODEL` ile seçilir ve seçilirse arayüz uyarı gösterir:
 ```bash
 python scripts/train_dev_model.py            # models/dev_logreg.joblib (logreg, C=0.01)
 ```
 
 Hangi paketin yükleneceği `ZEYTINGOZ_MODEL` ortam değişkeniyle seçilir (yerel yol
 veya URL; URL'den indirilen paket `models/cache/` altında önbelleğe alınır).
-Verilmezse `models/dev_logreg.joblib` kullanılır. Deploy'da değişkene modelin
-GitHub Release'teki indirme adresi verilecek (Release henüz yok). Yerel örnek:
+Verilmezse final paket kullanılır: yerelde `models/final_logreg.joblib` varsa o, yoksa `model-v1`
+Release'i; ikisi de `config.MODEL_RELEASE`'teki sha256 ile doğrulanır. Yerel örnek:
 ```powershell
 python scripts/train_dev_model.py --model knn          # models/dev_knn.joblib
 $env:ZEYTINGOZ_MODEL = "models/dev_knn.joblib"
@@ -386,7 +394,7 @@ Uygulama modeli doğrudan çağırır (API'nin açık olması gerekmez). Sekmele
 
 | Sekme | İçerik |
 |---|---|
-| Teşhis | Dosya yükleme, kamera, "Örnek görüntüyle dene"; olasılık çubukları ve güven skoru. Güven `config.ABSTAIN_THRESHOLD` (geçici olarak 0,60) altındaysa "Emin değilim" uyarısı ve en olası iki sınıf. Grad-CAM ve bakım önerisi (`app/recommendations.json`) için ayrılmış alanlar. |
+| Teşhis | Dosya yükleme, kamera, "Örnek görüntüyle dene"; olasılık çubukları ve güven skoru. Güven `config.ABSTAIN_THRESHOLD` (final eşik 0,57) altındaysa "Emin değilim" uyarısı ve en olası iki sınıf. Grad-CAM ve bakım önerisi (`app/recommendations.json`) için ayrılmış alanlar. |
 | Model Karşılaştırma ve HPO Laboratuvarı | `results/hpo/` (ya da deneme için `results/smoke/`) altındaki yöntem dizinlerinden: özet tablo, interaktif model ve yöntem seçimi, en iyi skor–deneme eğrileri (ortalama ± std), süre karşılaştırması, en iyi parametreler |
 | Model Kartı | `app/model_card.md` ve yüklü model paketinin bilgileri |
 
@@ -418,12 +426,13 @@ değişiklik yaptıysanız uygulamayı yeniden başlatın.
   `models/cache/` altında önbelleğe alır. Repo gizli olduğu için indirme GitHub API'si
   üzerinden `GITHUB_TOKEN` ile yapılır (fine-grained, yalnızca bu repo, Contents: Read-only).
   Token yalnızca Streamlit secrets'ta durur; repoya girmez.
-- Hangi paketin yükleneceği: `ZEYTINGOZ_MODEL` > yerel `models/dev_logreg.joblib` > Release.
+- Hangi paketin yükleneceği: `ZEYTINGOZ_MODEL` > yerel `models/final_logreg.joblib` (sha256
+  doğrulanır) > `model-v1` Release'i. `model-dev` Release'i duruyor ama varsayılan değil.
 
-Modeli değiştirmek (ör. en iyi model belli olunca):
+Modeli değiştirmek (yeni bir sürüm gerekirse; `model-v1` holdout'la eşleştiği için değiştirilmez):
 ```bash
-gh release create model-v1 models/model_v1.joblib --title "Model v1"
-python -c "from zeytingoz.inference import _sha256; print(_sha256('models/model_v1.joblib'))"
+gh release create model-v2 models/final_logreg.joblib --target <tam commit sha> --title "..."
+python -c "from zeytingoz.inference import _sha256; print(_sha256('models/final_logreg.joblib'))"
 # config.MODEL_RELEASE içinde tag, asset ve sha256'yı güncelleyip commit'leyin
 ```
 

@@ -50,6 +50,23 @@ def pct(p: float) -> str:
     return f"%{p * 100:.1f}".replace(".", ",")
 
 
+def abstention_caption(threshold: float | None = None) -> str:
+    """Çekimser kalma eşiğinin açıklaması: eşik ön kayıtlı dosyadan, testteki karşılığı holdout sonucundan."""
+    threshold = config.ABSTAIN_THRESHOLD if threshold is None else threshold
+    if not config.ABSTAIN_THRESHOLD_JSON.exists():
+        return (f"Güven {pct(threshold)} altındaysa uygulama çekimser kalır. "
+                "Bu eşik geçicidir; doğrulama bölmesinden seçilecek.")
+    # Final eşik 0,57: "%57'nin". Eşik ön kayıtla sabit olduğundan ek sabit yazıldı.
+    text = (f"Güven %{round(threshold * 100, 1):g}'nin altındaysa uygulama çekimser kalır "
+            "(eşik doğrulama bölmesinde seçildi")
+    if config.HOLDOUT_METRICS_JSON.exists():
+        holdout = json.loads(config.HOLDOUT_METRICS_JSON.read_text(encoding="utf-8"))["preregistered"]
+        if holdout["abstention_threshold"] == threshold:
+            accuracy = holdout["metrics"]["abstention_accuracy_answered"]["estimate"]
+            text += f"; testte cevap verilen görüntülerde doğruluk {pct(accuracy)}"
+    return text + ")."
+
+
 def github_token() -> str | None:
     """Gizli repodaki Release için token: Streamlit secrets (deploy) ya da GITHUB_TOKEN ortam değişkeni."""
     try:
@@ -143,11 +160,7 @@ def render_result(result: dict) -> None:
     for cls in config.CLASSES:
         p = result["probabilities"][cls]
         st.progress(p, text=f"{config.CLASS_LABELS_TR[cls]} — {pct(p)}")
-    if config.CALIBRATION_JSON.exists():
-        source = "Eşik doğrulama bölmesinden önceden belirlenen kuralla seçildi."
-    else:
-        source = "Bu eşik geçicidir; kalibrasyondan sonra doğrulama bölmesinden seçilecek."
-    st.caption(f"Güven {pct(config.ABSTAIN_THRESHOLD)} altındaysa uygulama çekimser kalır. {source}")
+    st.caption(abstention_caption())
 
 
 def render_recommendation(result: dict) -> None:
@@ -214,7 +227,8 @@ def tab_diagnosis() -> None:
         predictor = get_predictor(default_model_source())
     except Exception as exc:
         st.error(
-            f"Model yüklenemedi: {exc}\n\nGeçici model için: `python scripts/train_dev_model.py`",
+            f"Model yüklenemedi: {exc}\n\nFinal paket `{config.model_release_url()}` adresinden indirilir "
+            f"(gizli repo: `{config.GITHUB_TOKEN_KEY}` gerekir).",
         )
         return
     if predictor.is_dev:
