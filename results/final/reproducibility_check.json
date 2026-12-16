@@ -1,0 +1,38 @@
+{
+  "tolerance": 1e-09,
+  "n_trials": 6,
+  "all_within_tolerance": true,
+  "max_abs_diff_f1_macro": 0.0,
+  "max_abs_diff_all_metrics": 0.0,
+  "rerun_platform": "Windows 11 / Python 3.12.0",
+  "search_environment_hashes": {
+    "grid": [
+      "4c655b15111baa688f3cab2ebb70637a5da1d700618b45bb82a981b8f1477cf4",
+      "bda75668e0647b0b439c86ab34ea2db35c3766506ca4240cb43703fad1fe7087",
+      "e48e32b60a57ea416a7185f711b531779fe8d3ebaf3df839a8a2756153e731af"
+    ],
+    "random": [
+      "550f7cd2e6d75f44084ef9bf11f3db81edbcfba71a8e7e3f6b1952b3ea63e441",
+      "e48e32b60a57ea416a7185f711b531779fe8d3ebaf3df839a8a2756153e731af"
+    ],
+    "bayes": [
+      "02336933f4013b28fa5864d88704be37c40bc77ccf188ed831e4232b71afab54"
+    ]
+  },
+  "n_train": 2313,
+  "loaded_splits": [
+    "train"
+  ],
+  "holdout_single_use": {
+    "log_rows": 1,
+    "official_rows": 1,
+    "official_statuses": [
+      "tamamlandı"
+    ],
+    "completed_rows": 1,
+    "marker_path": ".git/zeytingoz_holdout_used.json",
+    "marker_exists": true,
+    "marker_matches_log": true,
+    "ok": true
+  }
+}

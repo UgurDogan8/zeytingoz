@@ -1,0 +1,7 @@
+method,model,seed,trial,params,f1_macro_csv,f1_macro_rerun,abs_diff_f1_macro,max_abs_diff_all_metrics,fold_f1_macro_equal,within_tolerance,csv_environment_hash
+grid,mlp,42,1,"{""alpha"": 0.1, ""batch_size"": 32, ""hidden_layer_sizes"": ""512"", ""learning_rate_init"": 0.0001}",0.9602952713679077,0.9602952713679077,0.0,0.0,True,True,e48e32b60a57ea416a7185f711b531779fe8d3ebaf3df839a8a2756153e731af
+grid,logreg,42,8,"{""C"": 4.0, ""class_weight"": null}",0.9550367537980431,0.9550367537980431,0.0,0.0,True,True,bda75668e0647b0b439c86ab34ea2db35c3766506ca4240cb43703fad1fe7087
+random,svm,43,0,"{""C"": 9.055194603720446, ""gamma"": 3.868664678304072e-05}",0.9515596522396157,0.9515596522396157,0.0,0.0,True,True,e48e32b60a57ea416a7185f711b531779fe8d3ebaf3df839a8a2756153e731af
+random,rf,42,5,"{""max_depth"": 20, ""max_features"": 0.11760818240416947, ""min_samples_leaf"": 5, ""n_estimators"": 422}",0.915706396181952,0.915706396181952,0.0,0.0,True,True,e48e32b60a57ea416a7185f711b531779fe8d3ebaf3df839a8a2756153e731af
+bayes,knn,44,15,"{""metric"": ""cosine"", ""n_neighbors"": 1, ""weights"": ""distance""}",0.9064826201619061,0.9064826201619061,0.0,0.0,True,True,02336933f4013b28fa5864d88704be37c40bc77ccf188ed831e4232b71afab54
+bayes,hgb,46,21,"{""l2_regularization"": 2.748265646097041, ""learning_rate"": 0.28336335084458675, ""max_leaf_nodes"": 20, ""min_samples_leaf"": 8, ""pca_components"": 128}",0.9275599862985097,0.9275599862985097,0.0,0.0,True,True,02336933f4013b28fa5864d88704be37c40bc77ccf188ed831e4232b71afab54
