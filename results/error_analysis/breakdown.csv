@@ -1,0 +1,17 @@
+faktör,düzey,n_test,gerçek_sağlıklı_oranı,yanlış,yanlış_grup,hata_oranı,çekimser,halkalı_leke→sağlıklı
+Arka plan,ahşap masa (küme A),26,0.962,0,0,0.0,0,0
+Arka plan,açık zemin (ana kütle),441,0.259,16,13,0.036,7,8
+Arka plan,koyu kenarlı gri (küme B),30,0.233,1,1,0.033,0,0
+Parlaklık (test üçte biri),düşük,166,0.313,5,4,0.03,2,4
+Parlaklık (test üçte biri),orta,165,0.224,8,7,0.048,4,4
+Parlaklık (test üçte biri),yüksek,166,0.343,4,4,0.024,1,0
+Keskinlik (test üçte biri; düşük = bulanık),düşük,166,0.313,2,2,0.012,1,1
+Keskinlik (test üçte biri; düşük = bulanık),orta,165,0.327,6,6,0.036,2,3
+Keskinlik (test üçte biri; düşük = bulanık),yüksek,166,0.241,9,6,0.054,4,4
+Yakın kopya grubu,tek görüntü,419,0.234,12,12,0.029,3,4
+Yakın kopya grubu,yakın kopya grubu (≥ 2),78,0.615,5,2,0.064,4,4
+Kaynak arşiv klasörü,test,90,0.311,5,5,0.056,2,0
+Kaynak arşiv klasörü,train1,118,1.0,1,1,0.008,0,0
+Kaynak arşiv klasörü,train2,111,0.0,3,3,0.027,2,0
+Kaynak arşiv klasörü,train3,64,0.0,5,2,0.078,2,5
+Kaynak arşiv klasörü,train4,114,0.0,3,3,0.026,1,3

@@ -110,7 +110,9 @@ def test_out_of_distribution_hides_diagnosis(make_bundle, monkeypatch, no_result
     assert ("Görüntüde zeytin yaprağı algılanmadı. Yaprağı açık renkli düz bir zemine koyup tekrar çekin."
             in _texts(at.warning))
     assert not at.success and not at.metric and not at.get("progress")  # teşhis ve olasılık yok
-    assert "Sağlıklı" not in _texts(at.markdown) and "Bakım önerisi" not in _texts(at.markdown)
+    # Yalnızca Teşhis sekmesi: Model Kartı sekmesi sınıf adlarını her zaman içerir.
+    diagnosis = _texts(at.tabs[0].markdown)
+    assert "Sağlıklı" not in diagnosis and "Bakım önerisi" not in diagnosis
     assert not any("ısı haritası" in button.label for button in at.button)
     assert len(_images(at)) == 1
     caption = _texts(at.caption)

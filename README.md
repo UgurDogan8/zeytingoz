@@ -478,7 +478,7 @@ kadarının grup kesişimine bağlı olduğu belirlenemedi. [A8 raporu](docs/dup
 
 [EDA notebook’u](notebooks/01_eda.ipynb) · [Aykırı değer notebook’u](notebooks/02_outliers.ipynb) · [Resmî A9 bölmesi](docs/report_sections/03_resmi_a9_veri_bolmesi.md) · [Sabit parametreli A8 protokolü ve çalıştırma kaydı](docs/a8_cv_protocol.md)
 
-[Bakım önerilerinin resmî kaynakları](docs/care_recommendations.md) · [Grad-CAM ve örtme duyarlılığı](docs/gradcam_plan.md) · [Model kartı taslağı](docs/model_card_draft.md) · [Saha testi planı](docs/field_test_plan.md)
+[Bakım önerilerinin resmî kaynakları](docs/care_recommendations.md) · [Grad-CAM ve örtme duyarlılığı](docs/gradcam_plan.md) · [Model kartı](docs/model_card_draft.md) · [Hata analizi (keşifsel)](docs/report_sections/08_hata_analizi.md) · [Saha testi planı](docs/field_test_plan.md)
 
 ## Omurga
 
