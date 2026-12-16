@@ -1,0 +1,2 @@
+timestamp,mode,model,params,calibration,git_commit,git_dirty,split_file,split_md5,n_trainval,n_test,f1_macro,status,preregistration_sha256,output_dir
+2026-12-16T18:40:44,resmî,logreg,"{""C"": 0.03815823389432584, ""class_weight"": null}",default,338f2d0124c6719f6427160f4f65190bb1eac69e,False,C:\Users\ugurd\PythonProjects\zeytingoz\data\processed\splits.csv,23e0564f65d26040d91ca4c5a5859b6b,2809,497,0.966995,tamamlandı,05978fdbf59a6fa792b1a0ae652e46feb26ce6ecc06a84970dff04d9a738ad86,C:\Users\ugurd\PythonProjects\zeytingoz\results\holdout
