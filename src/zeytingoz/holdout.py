@@ -8,20 +8,28 @@ Raporlanacak skalerler (hepsi group_id düzeyinde bootstrap güven aralığıyla
     doğruluk, makro/ağırlıklı kesinlik-duyarlılık-F1, sınıf bazlı özgüllük, ROC-AUC (OvR, makro),
     ECE, seçilen çekimser kalma eşiğinde kapsama ve cevap verilenlerde doğruluk,
     OOD yanlış red oranı (gerçek yaprakların OOD diye reddedilme oranı).
+Bir bootstrap örneğinde tanımsız kalan metrik (ör. sınıf örnekte yok) 0 değil NaN'dır; güven aralığı
+tanımlı tekrarlardan hesaplanır ve her metrik için geçerli tekrar sayısı (n_valid) raporlanır.
+
+Tek kullanım (değişiklik 1): resmî holdout, test yüklenmeden önce `git rev-parse --git-common-dir`
+altında bir işaret dosyasını os.open(O_CREAT | O_EXCL) ile atomik olarak oluşturur. Ortak git dizini
+bütün worktree'lerde aynıdır; dosya varsa çalışma reddedilir.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score, roc_auc_score
+from sklearn.metrics import confusion_matrix, roc_auc_score
 
 from . import config
 from .calibration import expected_calibration_error
-from .metrics import LABELS, specificity_per_class
+from .metrics import LABELS
 
 # --- Final konfigürasyon ------------------------------------------------------------
 FINAL_MODEL = "logreg"
@@ -46,6 +54,8 @@ ECE_BINS = 15
 PREREGISTRATION_NAME = "preregistration.json"
 ABSTENTION_NAME = "abstention_threshold.json"
 TEXT_SUFFIXES = {".csv", ".json", ".md", ".py", ".txt"}
+# Resmî holdout'un tek kullanım işareti: <git ortak dizini>/<bu ad> (git dışı, tüm worktree'lerde ortak)
+SINGLE_USE_MARKER_NAME = "zeytingoz_holdout_used.json"
 # Ön kayıtta özeti tutulan dosyalar (repo köküne göre). Holdout bunlardan biri değiştiyse çalışmaz.
 PINNED_DATA = {
     "embeddings": "data/processed/embeddings_efficientnet_b0.npy",
@@ -85,16 +95,26 @@ def final_config(cv_plan_path: Path = CV_PLAN_PATH) -> tuple[str, dict, dict]:
 
 
 # --- Özetler ------------------------------------------------------------------------
-def content_sha256(path: str | Path) -> str:
+def content_sha256(path: str | Path, chunk_size: int = 1 << 20) -> str:
     """Dosyanın sha256'sı; metin dosyalarında satır sonları önce LF'ye normalize edilir.
 
     Repo core.autocrlf=input ile çalışır: git'teki içerik LF, çalışma kopyası CRLF olabilir.
     Normalize özet, `git show HEAD:<dosya> | sha256sum` ile her makinede aynı çıkar.
+    Dosya parça parça okunur: içerik hiçbir zaman bütün olarak bellekte tutulmaz, sayı ya da
+    etiket olarak çözülmez (embedding dosyasındaki test satırları da yalnızca özete girer).
     """
-    data = Path(path).read_bytes()
-    if Path(path).suffix.lower() in TEXT_SUFFIXES:
-        data = data.replace(b"\r\n", b"\n")
-    return hashlib.sha256(data).hexdigest()
+    text = Path(path).suffix.lower() in TEXT_SUFFIXES
+    digest, carry = hashlib.sha256(), b""
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            if not text:
+                digest.update(chunk)
+                continue
+            chunk = carry + chunk
+            carry = b"\r" if chunk.endswith(b"\r") else b""  # \r\n parça sınırına düşebilir
+            digest.update(chunk[:len(chunk) - len(carry)].replace(b"\r\n", b"\n"))
+    digest.update(carry)
+    return digest.hexdigest()
 
 
 def pinned_hashes(root: Path = config.ROOT) -> dict[str, dict[str, str]]:
@@ -130,6 +150,35 @@ def verify_preregistration(prereg: dict, model: str, params: dict, root: Path = 
     return problems
 
 
+# --- Tek kullanım işareti ------------------------------------------------------------
+def git_common_dir(root: Path = config.ROOT) -> Path:
+    """`git rev-parse --git-common-dir`: ana çalışma ağacı ve bütün bağlı worktree'ler için aynı dizin."""
+    out = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, capture_output=True, text=True,
+                         check=True).stdout.strip()
+    path = Path(out)
+    return (path if path.is_absolute() else Path(root) / path).resolve()
+
+
+def single_use_marker(root: Path = config.ROOT) -> Path:
+    """Resmî holdout'un tek kullanım işaret dosyasının yolu (git dışı; commit'lenmez)."""
+    return git_common_dir(root) / SINGLE_USE_MARKER_NAME
+
+
+def claim_single_use(marker: Path, record: dict) -> None:
+    """İşaret dosyasını ATOMİK olarak oluşturur ve kaydı yazar; dosya zaten varsa FileExistsError.
+
+    O_CREAT | O_EXCL: "var mı bak, yoksa oluştur" tek bir sistem çağrısıdır; aynı anda başlayan iki
+    çalıştırmadan yalnızca biri dosyayı oluşturabilir. Test, bu çağrı başarılı olmadan yüklenmez.
+    """
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    fd = os.open(marker, flags, 0o644)
+    try:
+        os.write(fd, (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 # --- Metrikler ----------------------------------------------------------------------
 def _roc_auc(y_true, proba) -> float:
     try:
@@ -138,18 +187,48 @@ def _roc_auc(y_true, proba) -> float:
         return float("nan")
 
 
+def _ratio(num: np.ndarray, den: np.ndarray) -> np.ndarray:
+    """num / den; payda 0 ise NaN (tanımsız), 0 DEĞİL."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(den > 0, num / np.where(den > 0, den, 1), np.nan)
+
+
+def _average(values: np.ndarray, support: np.ndarray, average: str) -> float:
+    """Sınıf değerlerinin makro ya da destek ağırlıklı ortalaması.
+
+    Makro: herhangi bir sınıf tanımsızsa sonuç NaN (eksik sınıfı atlayıp 2 sınıfla ortalamak başka bir
+    metrik olurdu). Ağırlıklı: desteği 0 olan sınıfın ağırlığı 0'dır; desteği olan bir sınıf
+    tanımsızsa sonuç NaN.
+    """
+    if average == "macro":
+        return float(np.mean(values))
+    present = support > 0
+    return float(np.sum(values[present] * support[present]) / support[present].sum())
+
+
 def classification_metrics(y_true, proba, ece_bins: int = ECE_BINS) -> dict[str, float]:
-    """Ön kayıtlı sınıflandırma skalerleri (tahmin = en yüksek olasılıklı sınıf, eşiksiz)."""
+    """Ön kayıtlı sınıflandırma skalerleri (tahmin = en yüksek olasılıklı sınıf, eşiksiz).
+
+    Tanımsız durumlar NaN'dır: kesinlik (sınıf hiç tahmin edilmemiş), duyarlılık (sınıf örnekte yok),
+    F1 (sınıf ne örnekte ne tahminde), özgüllük (örnekteki her görüntü o sınıftan).
+    Hepsi tanımlıyken değerler sklearn'ünkilerle aynıdır.
+    """
     y_true = np.asarray(y_true)
     proba = np.asarray(proba, dtype=float)
     y_pred = proba.argmax(axis=1)
-    out = {"accuracy": float(accuracy_score(y_true, y_pred))}
+    cm = confusion_matrix(y_true, y_pred, labels=LABELS)
+    tp = np.diag(cm).astype(float)
+    fp = cm.sum(axis=0) - tp
+    fn = cm.sum(axis=1) - tp
+    tn = cm.sum() - tp - fp - fn
+    support = tp + fn
+    per_class = {"precision": _ratio(tp, tp + fp), "recall": _ratio(tp, support),
+                 "f1": _ratio(2 * tp, 2 * tp + fp + fn)}
+    out = {"accuracy": float(tp.sum() / cm.sum())}
     for avg in ("macro", "weighted"):
-        kw = {"labels": LABELS, "average": avg, "zero_division": 0}
-        out[f"precision_{avg}"] = float(precision_score(y_true, y_pred, **kw))
-        out[f"recall_{avg}"] = float(recall_score(y_true, y_pred, **kw))
-        out[f"f1_{avg}"] = float(f1_score(y_true, y_pred, **kw))
-    spec = specificity_per_class(y_true, y_pred)
+        for name, values in per_class.items():
+            out[f"{name}_{avg}"] = _average(values, support, avg)
+    spec = _ratio(tn, tn + fp)
     for i, cls in enumerate(config.CLASSES):
         out[f"specificity_{cls}"] = float(spec[i])
     out["roc_auc_ovr"] = _roc_auc(y_true, proba)
@@ -213,7 +292,7 @@ def percentile_ci(estimates: dict[str, float], draws: dict[str, np.ndarray],
         valid = values[~np.isnan(values)]
         low, high = (np.percentile(valid, [tail, 100 - tail]) if len(valid) else (np.nan, np.nan))
         out[key] = {"estimate": float(estimate), "ci_low": float(low), "ci_high": float(high),
-                    "n_valid": int(len(valid))}
+                    "n_valid": int(len(valid)), "n_boot": int(len(values))}
     return out
 
 

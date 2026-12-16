@@ -152,5 +152,5 @@ def test_holdout_packages_with_requested_calibration(dev_split):
     holdout = load_script("evaluate_holdout")
     report = holdout.main(["--model", "logreg", "--params", '{"C": 0.01}', "--calibration", "isotonic", "--no-bundle"])
     assert report["calibration"] == "isotonic"
-    log = pd.read_csv(config.output_dir("holdout_log.csv"))
+    log = pd.read_csv(config.output_dir("holdout_trial_log.csv"))
     assert log.loc[0, "calibration"] == "isotonic"

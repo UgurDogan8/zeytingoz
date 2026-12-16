@@ -191,6 +191,17 @@ def evaluation_split_file(tmp_path_factory):
     return path
 
 
+@pytest.fixture(autouse=True)
+def isolated_single_use_marker(tmp_path_factory, monkeypatch):
+    """Hiçbir test gerçek tek kullanım işaretine (<git ortak dizini>/zeytingoz_holdout_used.json)
+    dokunmasın: yanlışlıkla oluşursa gerçek holdout kalıcı olarak reddedilirdi. Yol geçici klasöre yönlenir."""
+    from zeytingoz import holdout
+
+    marker = tmp_path_factory.mktemp("git-common-dir") / holdout.SINGLE_USE_MARKER_NAME
+    monkeypatch.setattr(holdout, "single_use_marker", lambda root=None: marker)
+    return marker
+
+
 @pytest.fixture
 def dev_split(evaluation_split_file, tmp_path, monkeypatch):
     """Testi geçici bölmeyle ve geçici results/ klasörüyle çalıştırır (gerçek dosyalara dokunmaz)."""

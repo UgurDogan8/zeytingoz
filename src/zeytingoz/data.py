@@ -38,7 +38,13 @@ def forbid_splits(*splits: str) -> Iterator[None]:
 
 
 def load_embeddings(backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
-    """Tüm tekil görüntülerin embedding'lerini döndürür: X, y, index."""
+    """Tüm tekil görüntülerin embedding'lerini döndürür: X, y, index.
+
+    Hepsini (test dahil) yüklediği için forbid_splits bloğunda kullanılamaz; orada load_split kullanın.
+    """
+    if _FORBIDDEN_SPLITS:
+        raise PermissionError(f"forbid_splits{tuple(sorted(_FORBIDDEN_SPLITS))} içinde tüm embedding'ler "
+                              "yüklenemez; load_split ile yalnızca gereken bölmeyi yükleyin.")
     X = np.load(config.embeddings_path(backbone))
     index = pd.read_csv(config.embeddings_index_path(backbone))
     if len(index) != len(X):
@@ -47,19 +53,44 @@ def load_embeddings(backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.nda
     return X, y, index
 
 
-def load_split(split: str, backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
-    """splits.csv'ye göre tek bir bölmeyi (train / val / test) döndürür."""
-    if split in _FORBIDDEN_SPLITS:
-        raise PermissionError(f"'{split}' bölmesinin yüklenmesi bu çalışmada yasak (data.forbid_splits).")
+def split_rows(split: str, backbone: str = config.BACKBONE) -> tuple[np.ndarray, pd.Series]:
+    """İstenen bölmenin satır numaraları (embedding ve index sırası) ve TÜM satırların md5'i.
+
+    Yalnızca index'in md5 sütunu ile splits.csv'nin md5/split sütunları okunur: etiket ve yol
+    (yol sınıf klasörünü içerir) bu adımda hiçbir satır için okunmaz.
+    """
     if not config.SPLITS_PATH.exists():
         raise FileNotFoundError(
             f"{config.SPLITS_PATH} yok. Önce train/val/test bölmesini üretin (md5, split sütunları)."
         )
-    X, y, index = load_embeddings(backbone)
-    splits = pd.read_csv(config.SPLITS_PATH)
-    merged = index.merge(splits[["md5", "split"]], on="md5", how="left", validate="one_to_one")
+    md5 = pd.read_csv(config.embeddings_index_path(backbone), usecols=["md5"])["md5"]
+    splits = pd.read_csv(config.SPLITS_PATH, usecols=["md5", "split"])
+    merged = md5.to_frame().merge(splits, on="md5", how="left", validate="one_to_one")  # sol sıra korunur
     if merged["split"].isna().any():
         missing = int(merged["split"].isna().sum())
         raise ValueError(f"splits.csv'de karşılığı olmayan {missing} görüntü var.")
-    mask = (merged["split"] == split).to_numpy()
-    return X[mask], y[mask], merged.loc[mask].reset_index(drop=True)
+    return np.flatnonzero((merged["split"] == split).to_numpy()), md5
+
+
+def load_split(split: str, backbone: str = config.BACKBONE) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+    """splits.csv'ye göre tek bir bölmeyi (train / val / test) döndürür.
+
+    Diğer bölmelerin verisi belleğe alınmaz: embedding dosyası mmap_mode="r" ile açılır ve yalnızca
+    istenen satırlar kopyalanır; index'in etiketli sütunları da yalnızca bu satırlar için okunur.
+    """
+    if split in _FORBIDDEN_SPLITS:
+        raise PermissionError(f"'{split}' bölmesinin yüklenmesi bu çalışmada yasak (data.forbid_splits).")
+    rows, md5 = split_rows(split, backbone)
+
+    embeddings = np.load(config.embeddings_path(backbone), mmap_mode="r")
+    if len(embeddings) != len(md5):
+        raise ValueError(f"Embedding ({len(embeddings)}) ve index ({len(md5)}) satır sayısı uyuşmuyor.")
+    X = np.array(embeddings[rows])  # yalnızca istenen satırların kopyası; eşleme hemen bırakılır
+    del embeddings
+
+    keep = set((rows + 1).tolist())  # +1: CSV başlık satırı
+    index = pd.read_csv(config.embeddings_index_path(backbone), skiprows=lambda i: i != 0 and i not in keep)
+    if not index["md5"].equals(md5.iloc[rows].reset_index(drop=True)):
+        raise ValueError("Index satırları beklenen sırayla okunamadı.")
+    index["split"] = split
+    return X, index["label_id"].to_numpy(), index

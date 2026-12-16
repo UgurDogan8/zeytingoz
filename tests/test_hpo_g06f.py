@@ -5,6 +5,7 @@ from threading import Barrier, Event
 import numpy as np
 import pandas as pd
 import pytest
+from filelock import FileLock
 
 from conftest import fake_search_scores
 from zeytingoz import config, environment, search
@@ -64,7 +65,11 @@ def test_three_default_directories_have_same_identity_and_separate_outputs(fit_d
         manifest = read_manifest(directory / MANIFEST_NAME)
         assert manifest["method"] == method
         assert (directory / "environment.json").is_file()
-        assert (directory / ".hpo.lock").is_file()
+        # Kilit çalıştırma bitince bırakılmış olmalı. Dosyanın kalıp kalmaması platforma bağlı: filelock
+        # Windows'ta bırakılan kilit dosyasını siler, Unix'te bırakır. Bu yüzden dosyanın varlığına değil,
+        # kilidin hemen yeniden alınabildiğine bakılır.
+        with FileLock(directory / ".hpo.lock", timeout=0):
+            pass
         assert (directory / "optuna.db").is_file() == (method == "bayes")
         manifests[method] = manifest[SCIENTIFIC_HASH]
     merged = load_search_results(search.results_root())

@@ -1,11 +1,14 @@
 """Ön kayıtlı holdout parçaları: final konfigürasyon, özetler, metrikler, group_id bootstrap."""
+import hashlib
 import json
+import subprocess
 
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.metrics import precision_score, recall_score
+from sklearn.metrics import f1_score, precision_score, recall_score
 
+from conftest import load_script
 from zeytingoz import config
 from zeytingoz import holdout as H
 from zeytingoz.calibration import expected_calibration_error
@@ -153,7 +156,86 @@ def test_group_bootstrap_draws_whole_groups_and_is_reproducible():
 def test_percentile_ci_skips_undefined_draws():
     draws = {"m": np.array([np.nan, 1.0, 2.0, 3.0, np.nan])}
     ci = H.percentile_ci({"m": 2.0}, draws, level=0.5)
-    assert ci["m"] == {"estimate": 2.0, "ci_low": 1.5, "ci_high": 2.5, "n_valid": 3}
+    assert ci["m"] == {"estimate": 2.0, "ci_low": 1.5, "ci_high": 2.5, "n_valid": 3, "n_boot": 5}
+
+
+# --- Tanımsız metrikler NaN (değişiklik 1, madde 4) ---------------------------------------
+def onehot(pred, confidence=0.9):
+    return np.eye(3)[pred] * (confidence - (1 - confidence) / 2) + (1 - confidence) / 2
+
+
+def test_metrics_match_sklearn_when_everything_is_defined():
+    y, proba, _, _ = toy()
+    m, y_pred = H.classification_metrics(y, proba), proba.argmax(axis=1)
+    for avg in ("macro", "weighted"):
+        assert m[f"precision_{avg}"] == pytest.approx(precision_score(y, y_pred, average=avg))
+        assert m[f"recall_{avg}"] == pytest.approx(recall_score(y, y_pred, average=avg))
+        assert m[f"f1_{avg}"] == pytest.approx(f1_score(y, y_pred, average=avg))
+
+
+def test_class_missing_from_sample_makes_macro_nan_not_zero():
+    y, pred = np.array([0, 0, 1, 1]), np.array([0, 0, 1, 1])  # sınıf 2 ne örnekte ne tahminde
+    m = H.classification_metrics(y, onehot(pred))
+    for key in ("precision_macro", "recall_macro", "f1_macro", "roc_auc_ovr"):
+        assert np.isnan(m[key]), key
+    for key in ("precision_weighted", "recall_weighted", "f1_weighted", "accuracy"):
+        assert m[key] == 1.0, key  # desteği 0 olan sınıfın ağırlığı 0
+    assert m["specificity_peacock_spot"] == 1.0  # 4 negatif, hiçbiri 2 diye tahmin edilmedi: tanımlı
+
+
+def test_never_predicted_class_has_nan_precision_but_zero_recall_and_f1():
+    y, pred = np.array([0, 1, 2, 2]), np.array([0, 1, 1, 1])  # sınıf 2 var ama hiç tahmin edilmedi
+    m = H.classification_metrics(y, onehot(pred))
+    assert np.isnan(m["precision_macro"]) and np.isnan(m["precision_weighted"])
+    assert m["recall_macro"] == pytest.approx((1 + 1 + 0) / 3)  # duyarlılık tanımlı: 0
+    assert m["f1_macro"] == pytest.approx((1 + 0.5 + 0) / 3)    # F1 tanımlı: sınıf örnekte var
+
+
+def test_specificity_undefined_when_every_image_is_that_class():
+    m = H.classification_metrics(np.zeros(5, dtype=int), onehot(np.zeros(5, dtype=int)))
+    assert np.isnan(m["specificity_healthy"])  # negatif yok: TN + FP = 0
+    assert m["specificity_aculus_olearius"] == 1.0 and m["specificity_peacock_spot"] == 1.0
+
+
+def test_bootstrap_ci_uses_only_defined_draws_and_reports_their_count():
+    # Kusursuz tahmin; sınıf 2 tek bir grupta. O grubu içermeyen tekrarlarda makro duyarlılık tanımsız.
+    y = np.array([0] * 20 + [1] * 20 + [2] * 2)
+    groups = np.r_[np.arange(40), [40, 40]]
+    report = H.bootstrap_report(y, onehot(y), np.zeros(len(y)), groups, 0.57, 0.3, n_boot=200, seed=0)
+    r = report["recall_macro"]
+    assert 0 < r["n_valid"] < r["n_boot"] == 200
+    assert r["ci_low"] == r["ci_high"] == 1.0  # eskiden tanımsız tekrarlar 0 sayılır, aralık 2/3'e inerdi
+    assert report["accuracy"]["n_valid"] == 200  # doğruluk her tekrarda tanımlı
+
+
+# --- Akışlı özet ve ön kayıt değişikliği ------------------------------------------------
+@pytest.mark.parametrize("chunk_size", [1, 2, 3, 7, 1 << 20])
+def test_streamed_content_sha256_equals_whole_file_hash(tmp_path, chunk_size):
+    raw = b"a,b\r\n1,2\r\n\r\nyaln\xc4\xb1z \r ve \r\r\n son\r"
+    text, binary = tmp_path / "x.csv", tmp_path / "x.npy"
+    text.write_bytes(raw)
+    binary.write_bytes(raw)
+    assert H.content_sha256(text, chunk_size) == hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+    assert H.content_sha256(binary, chunk_size) == hashlib.sha256(raw).hexdigest()
+
+
+def test_amendment_cannot_touch_frozen_fields():
+    writer = load_script("write_preregistration")
+    old = json.loads(subprocess.run(["git", "show", "078b677:results/final/preregistration.json"], cwd=config.ROOT,
+                                    capture_output=True, check=True).stdout.decode("utf-8"))
+    new = json.loads(json.dumps(old))
+    new["hashes"]["code"]["src/zeytingoz/data.py"] = "yeni"
+    new["rules"] = ["değişebilir"]
+    assert writer.frozen_differences(old, new) == []  # kod özetleri ve kurallar değişebilir
+    for path, value in ((("thresholds", "abstention", "threshold"), 0.6), (("final_model", "params", "C"), 1.0),
+                        (("hashes", "data", "splits", "sha256"), "x"), (("reports",), []),
+                        (("statistics", "bootstrap", "repeats"), 999)):
+        changed = json.loads(json.dumps(new))
+        target = changed
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        assert writer.frozen_differences(old, changed), path
 
 
 def test_bootstrap_report_has_every_preregistered_scalar_with_ci():

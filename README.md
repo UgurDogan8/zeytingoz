@@ -224,10 +224,18 @@ Remove-Item Env:ZEYTINGOZ_SPLITS_PATH                  # gerçek bölmeye dön
 python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}' --dry-run   # önce kontrol
 python scripts/evaluate_holdout.py --model svm --params '{"C": 10, "gamma": 0.0005}'
 ```
-- `--dry-run`: model, parametreler ve örnek sayılarını gösterir; test setine dokunmaz, log'a yazmaz.
-- Her çalıştırma `results/holdout_log.csv`'ye tarih, model, git commit'i ve bölme dosyasının
-  özetiyle eklenir (repoya girer). `results/holdout/` ya da log kaydı varsa script `--force`
-  olmadan çalışmaz ve önceki kullanımları gösterir.
+- `--dry-run`: model, parametreler, örnek sayıları ve ön kayıt denetimini gösterir. Test setine
+  dokunmaz: embedding dosyası `mmap_mode="r"` ile açılır, yalnızca train/val satırları kopyalanır;
+  etiketler yalnızca train/val için okunur. Log'a ve işarete yazmaz.
+- **Tek kullanım, `--force` yok** ([ön kayıt değişikliği 1](docs/holdout_preregistration_amendment.md)):
+  test yüklenmeden önce `git rev-parse --git-common-dir` altında `zeytingoz_holdout_used.json`
+  işareti `O_CREAT | O_EXCL` ile atomik olarak oluşturulur (bütün worktree'lerde ortak), ardından
+  `results/holdout_log.csv`'ye "başladı" satırı yazılır (repoya girer). İşaret, `results/holdout/`
+  ya da log kaydı varsa script çalışmaz ve önceki kullanımları gösterir.
+- **Deneme modu (resmî değil):** `ZEYTINGOZ_SPLITS_PATH` ile verilen sentetik bölmede çıktılar her
+  seferinde `results/dev/holdout_trial/<zaman>/` altına yazılır. Bölmenin train/val/test satırlarında
+  gerçek A9 test görüntüsü ya da grubu varsa çalışmaz (A9 testini `reserved` gibi bir etiketle dışarıda
+  tutun).
 - Çıktılar (`results/holdout/`): `metrics.json` (tüm metrikler + sınıf bazlı rapor),
   `confusion_matrix.png`, `roc_curves.png`, `test_predictions.csv` (md5, path, y_true, y_pred,
   olasılıklar; hata analizi için). Model paketi: `models/final_<model>.joblib`.

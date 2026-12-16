@@ -1,13 +1,26 @@
 """Holdout testi: seçilen modeli train+val ile yeniden eğitir, test bölmesinde BİR KEZ değerlendirir.
 
-Test seti yalnızca bir kez kullanılır. Bunu kanıtlamak için:
-- Test yüklenmeden ÖNCE results/holdout_log.csv'ye "başladı" satırı yazılır; çalıştırma bitince
-  aynı satır sonuçlarla "tamamlandı" olur. Yarıda kesilen bir çalıştırma da kullanım sayılır.
-- results/holdout/ varsa ya da log'da kayıt varsa script, --force verilmedikçe çalışmaz ve
-  testin daha önce ne zaman kullanıldığını gösterir.
-- --dry-run neyin çalışacağını gösterir. Test bölmesinin etiketleri, embedding'leri ve tahminleri
-  YÜKLENMEZ (forbid_splits("test")); yalnızca splits.csv'deki md5'ler ve index'teki group_id'ler
-  okunur (sayı ve train/val ile kesişim denetimi için). Log'a yazmaz.
+İki mod vardır (ön kayıt değişikliği 1, docs/holdout_preregistration_amendment.md):
+
+RESMÎ holdout (gerçek A9 bölmesi, data/processed/splits.csv) — test seti yalnızca bir kez kullanılır:
+- --force YOKTUR. results/holdout/ varsa, log'da kayıt varsa ya da tek kullanım işareti varsa
+  script çalışmaz ve testin daha önce ne zaman kullanıldığını gösterir.
+- İşaret: `git rev-parse --git-common-dir` altındaki zeytingoz_holdout_used.json, test yüklenmeden
+  ÖNCE os.open(O_CREAT | O_EXCL) ile atomik olarak oluşturulur. Ortak git dizini bütün worktree'lerde
+  aynıdır; aynı anda başlayan iki çalıştırmadan yalnızca biri geçer.
+- Ardından, yine test yüklenmeden önce, results/holdout_log.csv'ye "başladı" satırı yazılır;
+  çalıştırma bitince aynı satır sonuçlarla "tamamlandı" olur. Yarıda kesilen çalıştırma da kullanım sayılır.
+
+DENEME modu (resmî DEĞİL; ZEYTINGOZ_SPLITS_PATH ile sentetik bölme):
+- Çıktılar her seferinde ayrı bir klasöre yazılır: results/dev/holdout_trial/<zaman>/ (git dışı).
+- Sentetik bölmenin train/val/test satırlarında gerçek A9 test görüntüsü ya da grubu varsa çalışmaz:
+  deneme modu gerçek teste asla dokunmaz. Tekrar çalıştırılabilir; işaret dosyası kullanılmaz.
+
+--dry-run neyin çalışacağını gösterir. Test bölmesinin etiketleri, embedding'leri ve tahminleri
+YÜKLENMEZ (forbid_splits("test")): embedding dosyası mmap_mode="r" ile açılır ve yalnızca train/val
+satırları kopyalanır; index'in etiketli sütunları yalnızca train/val satırları için okunur. Test için
+yalnızca splits.csv'deki md5'ler ve index'teki group_id'ler okunur (sayı ve kesişim denetimi için).
+Log'a ve işarete yazmaz.
 
 Ön kayıt (docs/holdout_preregistration.md, results/final/preregistration.json):
 - Gerçek bölmede zorunludur. Model, parametreler, embedding/index/splits dosyaları, OOD ve çekimser
@@ -16,10 +29,9 @@ Test seti yalnızca bir kez kullanılır. Bunu kanıtlamak için:
 - Sabit eşikler ve bootstrap ayarları ön kayıttan okunur; komut satırından değiştirilemez.
 
 Gerçek holdout testi, model seçim kararından sonra açık --model ve --params ile yapılır.
---from-results (arama sonuçlarından en iyisini seçmek) yalnızca GEÇİCİ bölmede, deneme içindir.
-Geçici bölmede (ZEYTINGOZ_SPLITS_PATH) tüm çıktılar results/dev/ altına yazılır (git dışı).
+--from-results (arama sonuçlarından en iyisini seçmek) yalnızca deneme modunda kullanılabilir.
 
-Çıktılar (results/holdout/):
+Çıktılar (resmî: results/holdout/, deneme: results/dev/holdout_trial/<zaman>/):
     metrics.json            tüm metrikler + sınıf bazlı rapor + ön kayıtlı metrikler ve güven aralıkları
     bootstrap_ci.csv        ön kayıtlı her skaler: nokta tahmini, group_id bootstrap %95 GA
     confusion_matrix.png    sayı ve normalize (satır = gerçek sınıf)
@@ -38,6 +50,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -63,9 +76,11 @@ from zeytingoz.utils import set_seed  # noqa: E402
 
 import matplotlib.pyplot as plt  # noqa: E402  (plotting Agg arka ucunu ayarladıktan sonra)
 
-LOG_COLUMNS = ["timestamp", "model", "params", "calibration", "git_commit", "git_dirty", "split_file", "split_md5",
-               "n_trainval", "n_test", "f1_macro", "forced", "dev_split", "status", "preregistration_sha256"]
+LOG_COLUMNS = ["timestamp", "mode", "model", "params", "calibration", "git_commit", "git_dirty", "split_file",
+               "split_md5", "n_trainval", "n_test", "f1_macro", "status", "preregistration_sha256", "output_dir"]
 STARTED, COMPLETED = "başladı", "tamamlandı"
+OFFICIAL, TRIAL = "resmî", "deneme"
+TRAINING_SPLITS = ("train", "val", "test")  # deneme bölmesinde kullanılan satırlar (diğerleri, ör. "reserved", okunmaz)
 
 
 # --- Yardımcılar ---------------------------------------------------------------------
@@ -124,6 +139,45 @@ def heldout_members() -> pd.DataFrame:
     if len(members) != len(test_md5):
         sys.exit(f"splits.csv'deki {len(test_md5)} test görüntüsünün {len(test_md5) - len(members)} tanesi index'te yok.")
     return members
+
+
+def check_trial_split() -> None:
+    """Deneme modu gerçek A9 testine asla dokunmaz: sentetik bölmenin train/val/test satırlarında
+    A9 test görüntüsü (md5) ya da A9 test grubu (group_id) olamaz. Yalnızca md5/split/group_id okunur."""
+    if not config.DEFAULT_SPLITS_PATH.exists():
+        return  # resmî bölme yoksa korunacak A9 testi de yok
+    official = pd.read_csv(config.DEFAULT_SPLITS_PATH, usecols=["md5", "split"])
+    trial = pd.read_csv(config.SPLITS_PATH, usecols=["md5", "split"])
+    index = pd.read_csv(config.embeddings_index_path(), usecols=["md5", "group_id"])
+    a9_md5 = set(official.loc[official["split"] == "test", "md5"])
+    used_md5 = set(trial.loc[trial["split"].isin(TRAINING_SPLITS), "md5"])
+    a9_groups = set(index.loc[index["md5"].isin(a9_md5), "group_id"])
+    used_groups = set(index.loc[index["md5"].isin(used_md5), "group_id"])
+    shared_md5, shared_groups = a9_md5 & used_md5, a9_groups & used_groups
+    if shared_md5 or shared_groups:
+        sys.exit(f"Deneme bölmesi gerçek A9 testine dokunuyor ({len(shared_md5)} görüntü, {len(shared_groups)} grup). "
+                 "Deneme modu yalnızca A9 test görüntülerini ve gruplarını train/val/test dışında tutan "
+                 "(ör. split='reserved') sentetik bir bölmeyle çalışır.")
+
+
+def official_marker() -> Path:
+    try:
+        return H.single_use_marker()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Git ortak dizini bulunamadı ({exc}); resmî holdout yalnızca git çalışma ağacında, "
+                 "tek kullanım işaretiyle çalışır.")
+
+
+def usage_evidence(marker: Path, out_dir: Path, uses: pd.DataFrame) -> list[str]:
+    """Resmî testin daha önce kullanıldığına dair her kanıt (boş liste = hiç kullanılmamış)."""
+    evidence = []
+    if marker.exists():
+        evidence.append(f"tek kullanım işareti var: {marker}")
+    if out_dir.exists():
+        evidence.append(f"çıktı klasörü var: {out_dir}")
+    if len(uses):
+        evidence.append(f"log'da {len(uses)} kayıt var")
+    return evidence
 
 
 def load_settings(dev: bool, model_name: str, params: dict, calibration: str | None,
@@ -282,7 +336,6 @@ def main(argv: list[str] | None = None) -> dict | None:
                         help="--from-results için grid, random ve bayes alt dizinlerini içeren HPO kökü (varsayılan: results/smoke)")
     parser.add_argument("--dry-run", action="store_true",
                         help="Neyin çalışacağını ve ön kayıt denetimini göster; test etiket/tahminlerini yükleme")
-    parser.add_argument("--force", action="store_true", help="Test daha önce kullanıldıysa yine de çalıştır")
     parser.add_argument("--no-bundle", action="store_true", help="Model paketini kaydetme")
     parser.add_argument("--calibration", choices=CALIBRATION_METHODS, default=None,
                         help="Olasılık kalibrasyonu (calibrate_threshold.py'nin seçtiği yöntem). "
@@ -302,7 +355,7 @@ def main(argv: list[str] | None = None) -> dict | None:
         model_name, params, finetune_meta = finetuned_spec(args.finetuned, dev)
     elif args.from_results:
         if not dev:
-            sys.exit("--from-results yalnızca geçici bölmede (ZEYTINGOZ_SPLITS_PATH) kullanılabilir. "
+            sys.exit("--from-results yalnızca geçici bölmede, deneme modunda (ZEYTINGOZ_SPLITS_PATH) kullanılabilir. "
                      "Gerçek holdout testi model seçim kararından sonra açık --model ve --params ile yapılır.")
         model_name, params = best_from_results(args.results_dir or config.RESULTS_DIR / "smoke")
     elif args.model:
@@ -310,8 +363,17 @@ def main(argv: list[str] | None = None) -> dict | None:
     else:
         parser.error("--model (ve --params) verin; --from-results yalnızca geçici bölmede.")
 
-    out_dir = config.output_dir("holdout")
-    log_path = config.output_dir("holdout_log.csv")
+    mode = TRIAL if dev else OFFICIAL
+    if dev:
+        check_trial_split()
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        out_dir = config.output_dir("holdout_trial", stamp)  # her deneme ayrı klasör; üzerine yazılmaz
+        log_path = config.output_dir("holdout_trial_log.csv")
+        marker = None
+    else:
+        out_dir = config.output_dir("holdout")
+        log_path = config.output_dir("holdout_log.csv")
+        marker = official_marker()
 
     # Hazırlık: test bölmesinin etiketleri, embedding'leri ve tahminleri burada YÜKLENEMEZ.
     with forbid_splits("test"):
@@ -335,7 +397,8 @@ def main(argv: list[str] | None = None) -> dict | None:
         else:
             calibration_note = ("NOT: çekimser kalma eşiği (calibrate_threshold.py) gömülü modeller içindir; "
                                 "fine-tune seçilirse eşik fine-tune'un val olasılıklarından ayrıca seçilmeli.")
-        print(f"{'GEÇİCİ bölme (rapora girmez)' if dev else 'GERÇEK bölme'}: {config.SPLITS_PATH}")
+        print(f"{'DENEME modu, resmî DEĞİL (sentetik bölme, rapora girmez)' if dev else 'RESMÎ holdout, gerçek bölme'}: "
+              f"{config.SPLITS_PATH}")
         label = "EfficientNet-B0 fine-tune" if finetune_meta else MODEL_LABELS.get(model_name, model_name)
         print(f"Model: {label} ({model_name}) | parametreler: {params}")
         print(f"Eğitim (train+val): {len(y_fit)} görüntü {np.bincount(y_fit, minlength=3).tolist()} | "
@@ -356,30 +419,45 @@ def main(argv: list[str] | None = None) -> dict | None:
         else:
             print("Ön kayıt yok (yalnızca geçici bölmede izinli).")
         print(f"Çıktılar: {out_dir} | log: {log_path}")
+        evidence = [] if dev else usage_evidence(marker, out_dir, uses)
+        if dev:
+            print("Deneme modu: tek kullanım işareti kullanılmaz; sentetik bölme A9 testinden ayrık (denetlendi).")
+        elif evidence:
+            print("Test seti daha önce KULLANILMIŞ; resmî holdout tekrar çalıştırılamaz:\n"
+                  + "\n".join(f"  - {e}" for e in evidence))
+        else:
+            print(f"Tek kullanım işareti: {marker} (yok; test yüklenmeden önce atomik olarak oluşturulacak)")
         if len(uses):
-            print(f"Test seti daha önce {len(uses)} kez kullanıldı:\n{describe_uses(uses)}")
+            print(f"Log'daki önceki {'denemeler' if dev else 'kullanımlar'} ({len(uses)}):\n{describe_uses(uses)}")
 
         if args.dry_run:
             print("Kuru çalıştırma: model eğitilmedi; test etiketleri, embedding'leri ve tahminleri yüklenmedi; "
-                  "log'a yazılmadı.")
+                  "log'a ve işarete yazılmadı.")
             return None
 
     if settings["problems"]:
         sys.exit("Ön kayıtla uyuşmazlık var; holdout çalıştırılmadı. Ayrıntı için --dry-run.")
-    already_used = out_dir.exists() or len(uses) > 0
-    if already_used and not args.force:
-        sys.exit(f"Test seti zaten kullanılmış ({len(uses)} kayıt, klasör {'var' if out_dir.exists() else 'yok'}). "
-                 "Bilerek tekrar çalıştırmak için --force verin; bu da log'a yazılır.")
+    if evidence:
+        sys.exit("Test seti zaten kullanılmış; resmî holdout ikinci kez çalıştırılamaz:\n"
+                 + "\n".join(f"  - {e}" for e in evidence))
 
     calibration_label = "none (softmax)" if finetune_meta else args.calibration or "default"
     commit, dirty = git_state()
     timestamp = datetime.now().isoformat(timespec="seconds")
-    row = {"timestamp": timestamp, "model": model_name, "params": json.dumps(params, sort_keys=True),
+    row = {"timestamp": timestamp, "mode": mode, "model": model_name, "params": json.dumps(params, sort_keys=True),
            "calibration": calibration_label,
            "git_commit": commit, "git_dirty": dirty, "split_file": str(config.SPLITS_PATH),
            "split_md5": file_md5(config.SPLITS_PATH), "n_trainval": len(y_fit), "n_test": len(members),
-           "f1_macro": float("nan"), "forced": already_used, "dev_split": dev, "status": STARTED,
-           "preregistration_sha256": settings["preregistration_sha256"]}
+           "f1_macro": float("nan"), "status": STARTED,
+           "preregistration_sha256": settings["preregistration_sha256"], "output_dir": str(out_dir)}
+    if marker is not None:  # test yüklenmeden ÖNCE, atomik: ikinci çalıştırma burada durur
+        try:
+            H.claim_single_use(marker, {k: row[k] for k in ("timestamp", "model", "params", "git_commit",
+                                                            "split_md5", "preregistration_sha256")}
+                               | {"pid": os.getpid(), "worktree": str(config.ROOT)})
+        except FileExistsError:
+            sys.exit(f"Tek kullanım işareti başka bir çalıştırma tarafından oluşturulmuş: {marker}. "
+                     "Resmî holdout ikinci kez çalıştırılamaz.")
     write_log(uses, row, log_path)  # test yüklenmeden ÖNCE: yarıda kalan çalıştırma da kullanım sayılır
 
     set_seed(config.SEED)
@@ -406,12 +484,11 @@ def main(argv: list[str] | None = None) -> dict | None:
         n_boot=settings["n_boot"], seed=settings["seed"], level=settings["level"], ece_bins=settings["ece_bins"],
     )
 
-    if out_dir.exists():  # --force: önceki çıktılar silinmez, kenara alınır
-        out_dir.rename(out_dir.with_name(f"holdout_prev_{datetime.now():%Y%m%d_%H%M%S}"))
-    out_dir.mkdir(parents=True)
+    out_dir.mkdir(parents=True)  # resmî: daha önce yoktu (denetlendi); deneme: zaman damgalı yeni klasör
 
     report = {
-        "timestamp": timestamp, "model": model_name, "params": params, "dev_split": dev,
+        "timestamp": timestamp, "mode": mode, "output_dir": str(out_dir), "model": model_name, "params": params,
+        "dev_split": dev,
         "calibration": calibration_label,
         "split_file": str(config.SPLITS_PATH), "split_md5": row["split_md5"],
         "git_commit": commit, "git_dirty": dirty, "n_trainval": int(len(y_fit)), "n_test": int(len(y_te)),
@@ -462,13 +539,16 @@ def main(argv: list[str] | None = None) -> dict | None:
 
     def ci(key: str) -> str:
         v = preregistered[key]
-        return f"{v['estimate']:.4f} [{v['ci_low']:.4f}, {v['ci_high']:.4f}]"
+        valid = "" if v["n_valid"] == v["n_boot"] else f" ({v['n_valid']}/{v['n_boot']} tanımlı tekrar)"
+        return f"{v['estimate']:.4f} [{v['ci_low']:.4f}, {v['ci_high']:.4f}]{valid}"
 
     print(f"Test macro-F1: {ci('f1_macro')} | doğruluk: {ci('accuracy')} | ROC-AUC: {ci('roc_auc_ovr')} | "
           f"ECE: {ci('ece')}")
     print(f"Çekimser kalma eşiği {settings['abstention_threshold']}: kapsama {ci('abstention_coverage')}, "
           f"cevap verilenlerde doğruluk {ci('abstention_accuracy_answered')}")
     print(f"OOD yanlış red oranı (eşik {settings['ood_threshold']:.5f}): {ci('ood_false_reject_rate')}")
+    print("Geçerli bootstrap tekrarı (tanımsız = NaN, GA dışında): " + ", ".join(
+        f"{k} {v['n_valid']}/{v['n_boot']}" for k, v in preregistered.items()))
     print(f"Yazıldı: {out_dir} ve {log_path}")
     return report
 

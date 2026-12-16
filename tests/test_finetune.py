@@ -1,5 +1,6 @@
 """Fine-tune, val karşılaştırması ve fine-tune holdout yolu (geçici bölme, CPU, ImageNet ağırlıkları olmadan)."""
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -102,7 +103,7 @@ def test_finetune_seeds_refit_compare_and_holdout(dev_split, monkeypatch, capsys
     out = config.output_dir("model_selection")
     assert (out / "val_comparison.md").exists() and (out / "val_comparison_per_seed.csv").exists()
 
-    # holdout: aynı tek kullanım koruması (fine-tune için istisna yok)
+    # holdout (deneme modu; resmî holdout ön kayıtlı lojistik regresyondur, tek kullanım test_holdout.py'de)
     holdout = load_script("evaluate_holdout")
     real_h = holdout.load_split
 
@@ -116,11 +117,9 @@ def test_finetune_seeds_refit_compare_and_holdout(dev_split, monkeypatch, capsys
     monkeypatch.setattr(holdout, "load_split", small_test)
     report = holdout.main(["--finetuned", str(path)])
     assert report["model"] == "finetune_effb0" and report["calibration"] == "none (softmax)"
-    assert (config.output_dir("holdout") / "test_predictions.csv").exists()
-    with pytest.raises(SystemExit, match="zaten kullanılmış"):
-        holdout.main(["--finetuned", str(path)])  # ikinci kez: korumaya takılır
-    log = pd.read_csv(config.output_dir("holdout_log.csv"))
-    assert list(log["model"]) == ["finetune_effb0"]
+    assert (Path(report["output_dir"]) / "test_predictions.csv").exists()
+    log = pd.read_csv(config.output_dir("holdout_trial_log.csv"))
+    assert list(log["model"]) == ["finetune_effb0"] and list(log["mode"]) == ["deneme"]
 
 
 @needs_raw

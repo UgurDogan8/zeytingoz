@@ -6,14 +6,20 @@ sabit eşikler (çekimser kalma ve OOD), veri/eşik dosyalarının ve değerlend
 İnsan okunur karşılığı: docs/holdout_preregistration.md.
 
 evaluate_holdout.py gerçek bölmede bu dosyayı okur; özetlerden biri tutmazsa çalışmaz.
-Ön kayıt bir kez yazılır; var olan dosyanın üzerine yazmak için --force gerekir (sapma olarak belgelenmeli).
+Ön kayıt bir kez yazılır. --force yoktur: var olan ön kayıt yalnızca bir DEĞİŞİKLİK (amendment) olarak,
+--amend <eski ön kaydın commit'i> ile yenilenir. Eski sürüm git'te kalır; yenisi ona sha256'sıyla atıf yapar.
+Değişiklik model, parametreler, eğitim planı, eşikler, veri dosyalarının özetleri (A9 bölmesi), bootstrap
+ayarları ve raporlanacaklar listesini DEĞİŞTİREMEZ; bunlardan biri farklıysa script yazmayı reddeder.
+Değişikliğin gerekçesi docs/holdout_preregistration_amendment.md'de belgelenir.
 
 Kullanım (önce select_abstention_threshold.py, temiz çalışma ağacında):
     python scripts/write_preregistration.py
+    python scripts/write_preregistration.py --amend 078b677     # değişiklik 1
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -48,10 +54,37 @@ OUTPUTS = ["results/holdout/metrics.json", "results/holdout/bootstrap_ci.csv",
 RULES = [
     "Holdout sonucu ne çıkarsa çıksın model, hiperparametreler, çekimser kalma eşiği, OOD eşiği ve ön işleme "
     "değiştirilmez; sonuçlar olduğu gibi raporlanır.",
-    "Test bölmesi tek kez kullanılır; her kullanım results/holdout_log.csv'ye test yüklenmeden önce yazılır.",
+    "Test bölmesi tek kez kullanılır; --force yoktur. Test yüklenmeden önce git ortak dizininde tek kullanım "
+    "işareti atomik olarak (O_CREAT | O_EXCL) oluşturulur ve results/holdout_log.csv'ye 'başladı' yazılır.",
     "Holdout sonrası yapılacak her ek analiz 'ön kayıt dışı (keşifsel)' olarak etiketlenir.",
-    "Ön kayıttan sapma gerekirse (ör. kod hatası) sapma ve gerekçesi rapora yazılır; eski ön kayıt silinmez.",
+    "Ön kayıttan sapma gerekirse (ör. kod hatası) sapma ve gerekçesi belgelenir; eski ön kayıt silinmez, yenisi "
+    "write_preregistration.py --amend ile ayrı bir commit'te üretilir.",
 ]
+# Değişikliğin (amendment) değiştiremeyeceği alanlar
+FROZEN_FIELDS = ("final_model", "training", "thresholds", "reports", "outputs", "command", "data_decisions")
+FROZEN_STATISTICS = ("unit", "repeats", "seed", "level", "method")
+AMENDMENT_DOC = "docs/holdout_preregistration_amendment.md"
+AMENDMENTS = {
+    1: {
+        "reason": "Ömer'in holdout güvenlik incelemesi (078b677 üzerine); bulgular doğrulandı.",
+        "changes": [
+            "Test verisi belleğe hiç girmez: load_split embedding dosyasını mmap_mode='r' ile açıp yalnızca istenen "
+            "satırları kopyalar; index'in etiketli sütunları yalnızca istenen bölme için okunur.",
+            "--force kaldırıldı. Resmî olmayan deneme modu ayrı klasöre yazar, yalnızca A9 testinden ayrık "
+            "sentetik bölmeyle çalışır.",
+            "Tek kullanım atomik ve bütün worktree'leri kapsar: git ortak dizininde O_CREAT | O_EXCL işaret "
+            "dosyası, test yüklenmeden önce; log'daki 'başladı' satırı korunur.",
+            "Bootstrap: tanımsız metrikler 0 değil NaN; güven aralığı tanımlı tekrarlardan, her metrik için "
+            "geçerli tekrar sayısı (n_valid / n_boot) raporlanır.",
+        ],
+        "unchanged": [
+            "model ve tüm hiperparametreler", "eğitim planı (train+val, 2.809 görüntü)",
+            "A9 bölmesi ve veri dosyalarının sha256'ları", "çekimser kalma eşiği 0,57",
+            "OOD eşiği 0,30764320492744446", "raporlanacak metrik listesi ve çıktılar",
+            "bootstrap ayarları (group_id, 1.000 tekrar, seed 42, %95, yüzdelik)",
+        ],
+    },
+}
 DATA_DECISIONS = [
     "3.306 tekil görüntünün tamamı tutuldu; hiçbir görüntü çıkarılmadı.",
     "Etiket gürültüsü şüphesi olan 4 görüntünün (1402 ve 1405 grupları, hepsi train'de) arşiv etiketi korundu.",
@@ -142,6 +175,14 @@ def build(abstention: dict) -> dict:
                           "resampling": "test gruplarını iadeli, grup sayısı kadar çek; gruptaki tüm görüntüler birlikte"},
             "ece_bins": H.ECE_BINS,
             "prediction": "en yüksek olasılıklı sınıf (eşiksiz); çekimser kalma ve OOD ayrı raporlanır",
+            "undefined": ("bir bootstrap örneğinde tanımsız metrik NaN (0 değil); güven aralığı tanımlı tekrarlardan, "
+                          "her metrik için n_valid / n_boot raporlanır"),
+        },
+        "single_use_guard": {
+            "marker": f"<git rev-parse --git-common-dir>/{H.SINGLE_USE_MARKER_NAME}",
+            "creation": "os.open(O_CREAT | O_EXCL), test yüklenmeden önce; dosya varsa çalışma reddedilir",
+            "scope": "bu klonun bütün worktree'leri; diğer klonlar için commit'lenen log ve results/holdout/",
+            "force": "yok",
         },
         "reports": REPORTS,
         "outputs": OUTPUTS,
@@ -152,18 +193,70 @@ def build(abstention: dict) -> dict:
     }
 
 
+def frozen_differences(old: dict, new: dict) -> list[str]:
+    """Bir değişikliğin (amendment) dokunamayacağı alanlardan farklı olanlar (boş liste = uygun)."""
+    diffs = [field for field in FROZEN_FIELDS if old.get(field) != new.get(field)]
+    if old["hashes"]["data"] != new["hashes"]["data"]:
+        diffs.append("hashes.data (A9 bölmesi, embedding'ler ve eşik dosyaları)")
+    old_boot, new_boot = old["statistics"]["bootstrap"], new["statistics"]["bootstrap"]
+    diffs += [f"statistics.bootstrap.{k}" for k in FROZEN_STATISTICS if old_boot.get(k) != new_boot.get(k)]
+    if old["statistics"].get("ece_bins") != new["statistics"].get("ece_bins"):
+        diffs.append("statistics.ece_bins")
+    return diffs
+
+
+def previous_preregistration(commit: str) -> tuple[dict, dict]:
+    """Değiştirilen ön kaydın git'teki hâli (çalışma kopyası değil) ve kimliği."""
+    rel = "results/final/" + H.PREREGISTRATION_NAME
+    try:
+        full = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], cwd=config.ROOT,
+                              capture_output=True, text=True, check=True).stdout.strip()
+        blob = subprocess.run(["git", "show", f"{full}:{rel}"], cwd=config.ROOT, capture_output=True,
+                              check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        sys.exit(f"{commit}: commit ya da o commit'te {rel} bulunamadı.")
+    old = json.loads(blob.decode("utf-8"))
+    return old, {"commit": full, "file": rel, "sha256": hashlib.sha256(blob.replace(b"\r\n", b"\n")).hexdigest(),
+                 "created": old.get("created"), "based_on_commit": old.get("based_on_commit")}
+
+
+def amend(new: dict, commit: str) -> dict:
+    """Yeni ön kaydı, değiştirdiği ön kayda atıf ve kod özeti farklarıyla tamamlar."""
+    old, ref = previous_preregistration(commit)
+    new = json.loads(json.dumps(new))  # JSON'a yazılıp okunmuş hâliyle karşılaştır
+    diffs = frozen_differences(old, new)
+    if diffs:
+        sys.exit("Değişiklik, değişmemesi gereken alanlara dokunuyor; ön kayıt yazılmadı:\n"
+                 + "\n".join(f"  - {d}" for d in diffs))
+    number = int(old.get("amendment", {}).get("number", 0)) + 1
+    if number not in AMENDMENTS:
+        sys.exit(f"Değişiklik {number} için gerekçe ve değişiklik listesi AMENDMENTS'te yok.")
+    old_code, new_code = old["hashes"]["code"], new["hashes"]["code"]
+    code_changes = {rel: {"old": old_code.get(rel), "new": digest}
+                    for rel, digest in new_code.items() if old_code.get(rel) != digest}
+    new["amendment"] = {"number": number, "amends": ref, "document": AMENDMENT_DOC, **AMENDMENTS[number],
+                        "code_hash_changes": code_changes}
+    return new
+
+
 def main(argv: list[str] | None = None) -> dict:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--force", action="store_true", help="Var olan ön kaydın üzerine yaz (sapma olarak belgeleyin)")
+    parser.add_argument("--amend", metavar="COMMIT", default=None,
+                        help="Var olan ön kaydı değiştir (amendment): değiştirilen ön kaydın commit'i, ör. 078b677")
     args = parser.parse_args(argv)
 
     out = H.final_dir(H.PREREGISTRATION_NAME)
-    if out.exists() and not args.force:
-        sys.exit(f"{out} zaten var. Ön kayıt değiştirilmez; gerekirse --force ile ve sapma olarak belgeleyerek.")
+    if out.exists() and not args.amend:
+        sys.exit(f"{out} zaten var. Ön kayıt üzerine yazılmaz; değişiklik gerekiyorsa --amend <commit> ile "
+                 f"ve {AMENDMENT_DOC}'de belgeleyerek.")
+    if args.amend and not out.exists():
+        sys.exit(f"--amend: değiştirilecek ön kayıt yok ({out}).")
     abstention_path = H.final_dir(H.ABSTENTION_NAME)
     if not abstention_path.exists():
         sys.exit(f"{abstention_path} yok. Önce: python scripts/select_abstention_threshold.py")
     prereg = build(json.loads(abstention_path.read_text(encoding="utf-8")))
+    if args.amend:
+        prereg = amend(prereg, args.amend)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(prereg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Yazıldı: {out} (commit {prereg['based_on_commit'][:10]}, dirty={prereg['git_dirty']})")
