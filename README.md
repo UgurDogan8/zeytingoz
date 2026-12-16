@@ -381,8 +381,11 @@ curl -F "file=@app/examples/healthy.jpg;type=image/jpeg" http://127.0.0.1:8000/p
 `is_ood: true` ise görüntüde zeytin yaprağı algılanmadı: sınıf ve olasılıklar yine döner,
 ama istemci bunları teşhis olarak göstermemeli (Streamlit göstermez).
 
-Hata kodları: 400 boş dosya, 413 10 MB'tan büyük, 415 içerik türü `image/*` değil,
-422 görüntü bozuk / okunamıyor, 503 model veya OOD indeksi yok.
+Hata kodları: 400 boş dosya, 413 10 MB'tan büyük ya da 40 megapikselden yüksek çözünürlük,
+415 içerik türü `image/*` değil, 422 görüntü bozuk, yarıda kesilmiş, görüntü değil ya da biçimi
+JPG/PNG/WEBP/BMP dışında, 503 model veya OOD indeksi yok. Görüntü hatalarında yanıt
+`{"detail": {"error": ..., "message": ..., "detail": ...}}` biçimindedir. API ve Streamlit, görüntüyü
+modele ve ekrana vermeden önce aynı fonksiyonla doğrular (`src/zeytingoz/image_validation.py`).
 
 ### Arayüz (Streamlit)
 

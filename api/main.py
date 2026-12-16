@@ -5,7 +5,7 @@
     # Swagger arayüzü: http://127.0.0.1:8000/docs
 
 Model paketi ZEYTINGOZ_MODEL ortam değişkeninden (yerel yol veya URL) okunur;
-verilmezse models/dev_logreg.joblib kullanılır. Model ve OOD referans indeksi (train
+verilmezse yerel models/final_logreg.joblib, yoksa model-v1 Release'i kullanılır (sha256 doğrulanır). Model ve OOD referans indeksi (train
 embedding'leri + app/ood_threshold.json) uygulama açılırken bir kez kurulur.
 
 Yanıttaki is_ood = True ise görüntü zeytin yaprağına benzemiyor (dağılım dışı): label ve
@@ -13,9 +13,15 @@ probabilities yine döner ama istemci bunları teşhis olarak GÖSTERMEMELİ.
 
 Hata kodları (POST /predict):
     400  boş dosya
-    413  dosya çok büyük (MAX_UPLOAD_BYTES) veya çözünürlüğü aşırı yüksek
+    413  dosya çok büyük (MAX_UPLOAD_BYTES) veya çözünürlüğü 40 megapikselden yüksek
     415  içerik türü görüntü değil (image/* bekleniyor)
-    422  görüntü bozuk / okunamıyor (veya "file" alanı eksik)
+    422  görüntü bozuk, yarıda kesilmiş, görüntü değil ya da biçimi desteklenmiyor
+         (veya "file" alanı eksik)
+
+Görüntü, modele verilmeden önce zeytingoz.image_validation.validate_image_bytes ile doğrulanır
+(Streamlit uygulamasıyla aynı fonksiyon). Görüntü hatalarında yanıt:
+    {"detail": {"error": "<neden>", "message": "Dosya okunamadı. ...", "detail": "<ayrıntı>"}}
+<neden>: not_image, unsupported_format, corrupt, too_large.
     503  model veya OOD referans indeksi yüklenemedi
 """
 from __future__ import annotations
@@ -29,6 +35,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from zeytingoz import config
+from zeytingoz.image_validation import INVALID_IMAGE_MESSAGE, InvalidImage, validate_image_bytes
 from zeytingoz.inference import Predictor, default_model_source
 from zeytingoz.ood import OODDetector
 
@@ -126,8 +133,16 @@ def predict(file: UploadFile = File(..., description="Yaprak fotoğrafı (JPEG, 
         )
 
     try:
+        validate_image_bytes(data)
+    except InvalidImage as exc:
+        code = status.HTTP_413_CONTENT_TOO_LARGE if exc.reason == "too_large" else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise HTTPException(code, {"error": exc.reason, "message": exc.message, "detail": exc.detail}) from exc
+
+    try:
         return predictor.predict(data)
-    except Image.DecompressionBombError:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Görüntünün çözünürlüğü çok yüksek.")
-    except (OSError, SyntaxError, ValueError):  # UnidentifiedImageError bir OSError'dır
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Görüntü okunamadı; dosya bozuk olabilir.")
+    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError) as exc:
+        # Doğrulamadan geçen ama modelin okuyamadığı nadir dosyalar için son savunma hattı.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"error": "corrupt", "message": INVALID_IMAGE_MESSAGE, "detail": "Görüntü modele verilemedi."},
+        ) from exc

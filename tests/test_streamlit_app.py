@@ -252,3 +252,58 @@ def test_comparison_tab_marks_smoke_results(make_bundle, monkeypatch, no_results
     assert not at.exception
     assert "Smoke" in at.radio(key="hpo_source").value
     assert any("DENEME verisi" in str(w.value) for w in at.warning)
+
+
+# --- Bozuk / geçersiz yüklemeler (zeytingoz.image_validation) -----------------------------
+INVALID_MESSAGE = "Dosya okunamadı. Geçerli bir fotoğraf (JPG, PNG, WEBP, BMP) yükleyin."
+
+
+def _upload(bundle, monkeypatch, name: str, data: bytes, mime: str) -> AppTest:
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(bundle))
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    at.file_uploader[0].set_value((name, data, mime)).run()
+    return at
+
+
+def _assert_rejected_without_diagnosis(at: AppTest) -> None:
+    assert not at.exception, at.exception
+    assert INVALID_MESSAGE in _texts(at.error)
+    assert not _images(at)  # st.image hiç çağrılmadı
+    assert not at.success and not at.metric and not at.get("progress")  # teşhis ve olasılık yok
+    assert "(OOD) skoru" not in _texts(at.caption)  # OOD satırı yok
+    assert not any("ısı haritası" in button.label for button in at.button)  # Grad-CAM yok
+    assert "Bakım önerisi" not in _texts(at.tabs[0].markdown)
+
+
+@pytest.mark.parametrize("case", ["text_as_jpg", "truncated_jpg", "empty"])
+def test_invalid_upload_shows_error_and_does_not_crash(make_bundle, monkeypatch, no_results, invalid_uploads, case):
+    name, data, _ = invalid_uploads[case]
+    at = _upload(make_bundle("logreg"), monkeypatch, name, data, "image/jpeg")
+    _assert_rejected_without_diagnosis(at)
+
+
+def test_invalid_camera_photo_shows_error(make_bundle, monkeypatch, no_results, invalid_uploads):
+    monkeypatch.setenv(config.MODEL_ENV_VAR, str(make_bundle("logreg")))
+    at = AppTest.from_file(APP, default_timeout=TIMEOUT).run()
+    at.toggle(key="camera_on").set_value(True).run()
+    _, data, _ = invalid_uploads["truncated_jpg"]
+    at.camera_input[0].set_value(("camera.jpg", data, "image/jpeg")).run()
+    _assert_rejected_without_diagnosis(at)
+
+
+def test_too_many_pixels_shows_same_message(make_bundle, monkeypatch, no_results, png_bytes):
+    from zeytingoz import image_validation
+
+    monkeypatch.setattr(image_validation, "MAX_IMAGE_PIXELS", 100)
+    at = _upload(make_bundle("logreg"), monkeypatch, "leaf.png", png_bytes, "image/png")
+    _assert_rejected_without_diagnosis(at)
+    assert "en fazla" in _texts(at.caption)
+
+
+def test_valid_png_upload_is_diagnosed(make_bundle, monkeypatch, no_results, png_bytes):
+    at = _upload(make_bundle("logreg"), monkeypatch, "leaf.png", png_bytes, "image/png")
+    assert not at.exception
+    assert not at.error
+    assert len(_images(at)) >= 1
+    assert "(OOD) skoru" in _texts(at.caption)
+    assert at.success or at.warning  # teşhis ya da çekimser uyarısı

@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # Streamlit Community Cloud: paket kurulmaz, kaynak
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from zeytingoz import config
+from zeytingoz.image_validation import INVALID_IMAGE_MESSAGE, InvalidImage, validate_image_bytes
 from zeytingoz.gradcam import ExplanationUnavailable, explain_gradcam, explain_occlusion, supports_gradcam
 from zeytingoz.inference import Predictor, default_model_source, is_uncertain, top_k
 from zeytingoz.models import MODEL_LABELS
@@ -257,16 +258,22 @@ def tab_diagnosis() -> None:
             st.caption("Bir fotoğraf yükleyin, kamerayla çekin ya da örnek görüntüyü deneyin.")
             return
         data, caption = chosen
+        # Görüntü ekrana ve modele verilmeden önce doğrulanır: bozuk, kesik, boş, desteklenmeyen
+        # ya da 40 MP'den büyük dosyada yalnızca hata gösterilir (teşhis, Grad-CAM, OOD yok).
+        try:
+            validate_image_bytes(data)
+        except InvalidImage as exc:
+            st.error(exc.message)
+            st.caption(f"Ayrıntı: {exc.detail}")
+            return
         st.image(data, caption=caption, width="stretch")
 
     with col_out:
         try:
             result = predictor.predict(data)
-        except Image.DecompressionBombError:
-            st.error("Görüntünün çözünürlüğü çok yüksek.")
-            return
-        except (OSError, SyntaxError, ValueError):
-            st.error("Görüntü okunamadı; dosya bozuk olabilir. Başka bir fotoğraf deneyin.")
+        except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
+            # Doğrulamadan geçen ama modelin okuyamadığı nadir dosyalar için son savunma hattı.
+            st.error(INVALID_IMAGE_MESSAGE)
             return
         render_prediction(predictor, data, result)
 

@@ -99,6 +99,29 @@ def jpeg_bytes():
     return buf.getvalue()
 
 
+def encode_image(fmt: str, size: tuple[int, int] = (160, 120)) -> bytes:
+    rng = np.random.default_rng(1)
+    img = Image.fromarray(rng.integers(0, 255, (size[1], size[0], 3), dtype=np.uint8))
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+@pytest.fixture
+def png_bytes():
+    return encode_image("PNG")
+
+
+@pytest.fixture
+def invalid_uploads(jpeg_bytes):
+    """Uçtan uca testte uygulamayı çökerten dosyalar: (dosya adı, bayt, beklenen neden)."""
+    return {
+        "text_as_jpg": ("leaf.jpg", "Bu bir fotoğraf değil, düz metin.\n".encode("utf-8"), "not_image"),
+        "truncated_jpg": ("leaf.jpg", jpeg_bytes[: len(jpeg_bytes) // 2], "corrupt"),
+        "empty": ("leaf.jpg", b"", "empty"),
+    }
+
+
 # --- Gizli repodaki GitHub Release'in taklidi ---------------------------------------
 FAKE_GITHUB_TOKEN = "test-token-123"
 

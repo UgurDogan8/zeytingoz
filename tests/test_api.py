@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from conftest import ALWAYS_OOD, NEVER_OOD
-from zeytingoz import config
+from zeytingoz import config, image_validation
+from zeytingoz.image_validation import INVALID_IMAGE_MESSAGE
 
 
 def _client(monkeypatch, model_path, detector_factory):
@@ -115,3 +116,41 @@ def test_ood_index_failure_makes_service_unavailable(make_bundle, monkeypatch, j
 def test_openapi_documents_ood_fields(client):
     props = client.get("/openapi.json").json()["components"]["schemas"]["Prediction"]["properties"]
     assert {"ood_score", "is_ood"} <= set(props)
+
+
+# --- Ortak görüntü doğrulaması (zeytingoz.image_validation) ------------------------------
+@pytest.mark.parametrize("case", ["text_as_jpg", "truncated_jpg"])
+def test_invalid_image_is_422_with_descriptive_json(client, invalid_uploads, case):
+    name, data, reason = invalid_uploads[case]
+    r = _upload(client, data, "image/jpeg", name)
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["error"] == reason
+    assert detail["message"] == INVALID_IMAGE_MESSAGE
+    assert detail["detail"]
+
+
+def test_zero_byte_jpg_is_400(client, invalid_uploads):
+    name, data, _ = invalid_uploads["empty"]
+    r = _upload(client, data, "image/jpeg", name)
+    assert r.status_code == 400 and r.json()["detail"] == "Dosya boş."
+
+
+def test_valid_png_is_200(client, png_bytes):
+    r = _upload(client, png_bytes, "image/png", "leaf.png")
+    assert r.status_code == 200 and r.json()["label"] in config.CLASSES
+
+
+def test_too_many_pixels_is_413(client, png_bytes, monkeypatch):
+    monkeypatch.setattr(image_validation, "MAX_IMAGE_PIXELS", 100)
+    r = _upload(client, png_bytes, "image/png", "leaf.png")
+    assert r.status_code == 413
+    assert r.json()["detail"]["error"] == "too_large"
+
+
+def test_invalid_image_never_reaches_model(client, invalid_uploads, monkeypatch):
+    called = []
+    monkeypatch.setattr(client.app.state.predictor, "predict", lambda data: called.append(data))
+    for name, data, _ in invalid_uploads.values():
+        assert _upload(client, data, "image/jpeg", name).status_code in (400, 422)
+    assert called == []
