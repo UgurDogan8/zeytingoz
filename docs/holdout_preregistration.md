@@ -1,3 +1,5 @@
+> Not: Bu ön kayıt 02921bd ile değiştirildi (--force kaldırıldı, atomik tek kullanım, NaN bootstrap); ayrıntı: docs/holdout_preregistration_amendment.md. Model, bölme, eşikler ve metrikler değişmedi.
+
 # Holdout ön kaydı
 
 **16 Aralık 2026.** Bu belge, A9 test bölmesi açılmadan önce final modeli, sabit eşikleri, raporlanacak her şeyi ve değişmezlik kuralını kayda geçirir. Makine okunur karşılığı [`results/final/preregistration.json`](../results/final/preregistration.json) dosyasıdır. `scripts/evaluate_holdout.py` gerçek bölmede bu dosyayı okur. Aşağıdaki özetlerden biri tutmazsa test çalışmaz. Ön kayıt, değerlendirme kodunu içeren `4eff5cf` commit'inin temiz çalışma ağacında üretildi. Bu belgenin yazıldığı ana kadar test bölmesinin etiketleri, embedding'leri ve tahminleri hiçbir adımda yüklenmedi.
