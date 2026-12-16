@@ -1,0 +1,10 @@
+kaynak,kosul,sinif,n,dogru_tum,ood_ret,cevaplanan,dogru_cevaplanan,tahmin_healthy,tahmin_aculus,tahmin_peacock
+sparkworks,orijinal,healthy,82,0.244,0.354,48,0.354,0.244,0.0,0.756
+sparkworks,orijinal,peacock_spot,8,1.0,0.625,3,1.0,0.0,0.0,1.0
+tacna,orijinal,deficiencia,258,,0.535,118,,0.182,0.039,0.779
+tacna,orijinal,negrilla,257,,0.837,40,,0.078,0.031,0.891
+tacna,orijinal,virosis,258,,0.992,2,,0.027,0.291,0.682
+sparkworks,kirpilmis,healthy,82,0.207,0.463,41,0.317,0.207,0.0,0.793
+sparkworks,kirpilmis,peacock_spot,8,1.0,0.125,7,1.0,0.0,0.0,1.0
+sparkworks,acik_zemin,healthy,82,0.5,0.537,36,0.583,0.5,0.024,0.476
+sparkworks,acik_zemin,peacock_spot,8,1.0,0.5,4,1.0,0.0,0.0,1.0
