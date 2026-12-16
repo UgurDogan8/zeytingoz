@@ -219,6 +219,24 @@ def test_streamed_content_sha256_equals_whole_file_hash(tmp_path, chunk_size):
     assert H.content_sha256(binary, chunk_size) == hashlib.sha256(raw).hexdigest()
 
 
+def test_committed_preregistration_is_amendment_1_of_078b677():
+    writer = load_script("write_preregistration")
+    new = json.loads((config.ROOT / "results" / "final" / "preregistration.json").read_text(encoding="utf-8"))
+    blob = subprocess.run(["git", "show", "078b677:results/final/preregistration.json"], cwd=config.ROOT,
+                          capture_output=True, check=True).stdout
+    old = json.loads(blob.decode("utf-8"))
+    amendment = new["amendment"]
+    assert amendment["number"] == 1 and amendment["amends"]["commit"].startswith("078b677")
+    assert amendment["amends"]["sha256"] == hashlib.sha256(blob.replace(b"\r\n", b"\n")).hexdigest()
+    assert (config.ROOT / amendment["document"]).exists()
+    assert writer.frozen_differences(old, new) == []  # model, eşikler, A9, raporlar aynı
+    assert new["thresholds"]["abstention"]["threshold"] == 0.57
+    assert new["thresholds"]["ood"]["threshold"] == pytest.approx(0.30764, abs=1e-5)
+    assert set(amendment["code_hash_changes"]) == {"scripts/evaluate_holdout.py", "src/zeytingoz/holdout.py",
+                                                   "src/zeytingoz/data.py"}
+    assert not new["git_dirty"] and new["single_use_guard"]["force"] == "yok"
+
+
 def test_amendment_cannot_touch_frozen_fields():
     writer = load_script("write_preregistration")
     old = json.loads(subprocess.run(["git", "show", "078b677:results/final/preregistration.json"], cwd=config.ROOT,

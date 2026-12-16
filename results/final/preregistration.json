@@ -1,8 +1,8 @@
 {
   "title": "ZeytinGöz holdout ön kaydı",
   "document": "docs/holdout_preregistration.md",
-  "created": "2026-12-16T01:17:39",
-  "based_on_commit": "4eff5cfcea78a9cf9c4841f336367c13e39b8530",
+  "created": "2026-12-16T18:27:12",
+  "based_on_commit": "512dd2836a04a55e8e330b3a6afdd89434f3d62e",
   "git_dirty": false,
   "dev_split": false,
   "final_model": {
@@ -127,13 +127,13 @@
       }
     },
     "code": {
-      "scripts/evaluate_holdout.py": "1758a1ae8eb22aa9c74db4db17474047d2dc6732438687fb35df8a20de7a6ff1",
-      "src/zeytingoz/holdout.py": "325176b64c488e13e6090d35d420583360c7f0fe3659156e18753c6e82d9341a",
+      "scripts/evaluate_holdout.py": "d4eb32f061199a174be7de679b241e6621306917155347133e0005c9ab4ddea8",
+      "src/zeytingoz/holdout.py": "666b09ff5f8a052fda171204ce048a3289dd08436bac82a8ac25307f1fe95054",
       "src/zeytingoz/metrics.py": "cd38323feb6d01f451f5eb51055e267caeb15f006512aee88c081feb00247a71",
       "src/zeytingoz/calibration.py": "61fb1ea859534aff55084a82a4b9327779ba44d17743daf9682f498b85f21232",
       "src/zeytingoz/models.py": "bc2c9d541f2400fb6ebd18d11d73f576028a53226b6228a061a786c9e064b4a9",
       "src/zeytingoz/ood.py": "1c21a1e29167be0e793caca741548195283700041175a989b07a007c4c82509e",
-      "src/zeytingoz/data.py": "dca6afab0930a5e9b1e37dffe85889b3db3eae2a62ded2b140229b14514fb57c"
+      "src/zeytingoz/data.py": "dff3680d3269a23dbd39156beb13f16cc806272e29342dab7c5928d203894c77"
     },
     "note": "sha256; metin dosyalarında satır sonları LF'ye normalize (git'teki içerikle aynı)."
   },
@@ -147,7 +147,14 @@
       "resampling": "test gruplarını iadeli, grup sayısı kadar çek; gruptaki tüm görüntüler birlikte"
     },
     "ece_bins": 15,
-    "prediction": "en yüksek olasılıklı sınıf (eşiksiz); çekimser kalma ve OOD ayrı raporlanır"
+    "prediction": "en yüksek olasılıklı sınıf (eşiksiz); çekimser kalma ve OOD ayrı raporlanır",
+    "undefined": "bir bootstrap örneğinde tanımsız metrik NaN (0 değil); güven aralığı tanımlı tekrarlardan, her metrik için n_valid / n_boot raporlanır"
+  },
+  "single_use_guard": {
+    "marker": "<git rev-parse --git-common-dir>/zeytingoz_holdout_used.json",
+    "creation": "os.open(O_CREAT | O_EXCL), test yüklenmeden önce; dosya varsa çalışma reddedilir",
+    "scope": "bu klonun bütün worktree'leri; diğer klonlar için commit'lenen log ve results/holdout/",
+    "force": "yok"
   },
   "reports": [
     "doğruluk",
@@ -172,13 +179,54 @@
   "command": "python scripts/evaluate_holdout.py --model logreg --params '{\"C\": 0.03815823389432584, \"class_weight\": null}'",
   "rules": [
     "Holdout sonucu ne çıkarsa çıksın model, hiperparametreler, çekimser kalma eşiği, OOD eşiği ve ön işleme değiştirilmez; sonuçlar olduğu gibi raporlanır.",
-    "Test bölmesi tek kez kullanılır; her kullanım results/holdout_log.csv'ye test yüklenmeden önce yazılır.",
+    "Test bölmesi tek kez kullanılır; --force yoktur. Test yüklenmeden önce git ortak dizininde tek kullanım işareti atomik olarak (O_CREAT | O_EXCL) oluşturulur ve results/holdout_log.csv'ye 'başladı' yazılır.",
     "Holdout sonrası yapılacak her ek analiz 'ön kayıt dışı (keşifsel)' olarak etiketlenir.",
-    "Ön kayıttan sapma gerekirse (ör. kod hatası) sapma ve gerekçesi rapora yazılır; eski ön kayıt silinmez."
+    "Ön kayıttan sapma gerekirse (ör. kod hatası) sapma ve gerekçesi belgelenir; eski ön kayıt silinmez, yenisi write_preregistration.py --amend ile ayrı bir commit'te üretilir."
   ],
   "data_decisions": [
     "3.306 tekil görüntünün tamamı tutuldu; hiçbir görüntü çıkarılmadı.",
     "Etiket gürültüsü şüphesi olan 4 görüntünün (1402 ve 1405 grupları, hepsi train'de) arşiv etiketi korundu.",
     "1744 ve 1745 gruplarının birleştirilmesi A9 bölmesinde uygulanmış durumda (data/manual_group_merges.csv)."
-  ]
+  ],
+  "amendment": {
+    "number": 1,
+    "amends": {
+      "commit": "078b677c8262387d801c71e0336edec119693594",
+      "file": "results/final/preregistration.json",
+      "sha256": "6a3824f7be58e48b8d55e402b889140af1d97f8f84ad6c98bded9ee22f71bfe5",
+      "created": "2026-12-16T01:17:39",
+      "based_on_commit": "4eff5cfcea78a9cf9c4841f336367c13e39b8530"
+    },
+    "document": "docs/holdout_preregistration_amendment.md",
+    "reason": "Ömer'in holdout güvenlik incelemesi (078b677 üzerine); bulgular doğrulandı.",
+    "changes": [
+      "Test verisi belleğe hiç girmez: load_split embedding dosyasını mmap_mode='r' ile açıp yalnızca istenen satırları kopyalar; index'in etiketli sütunları yalnızca istenen bölme için okunur.",
+      "--force kaldırıldı. Resmî olmayan deneme modu ayrı klasöre yazar, yalnızca A9 testinden ayrık sentetik bölmeyle çalışır.",
+      "Tek kullanım atomik ve bütün worktree'leri kapsar: git ortak dizininde O_CREAT | O_EXCL işaret dosyası, test yüklenmeden önce; log'daki 'başladı' satırı korunur.",
+      "Bootstrap: tanımsız metrikler 0 değil NaN; güven aralığı tanımlı tekrarlardan, her metrik için geçerli tekrar sayısı (n_valid / n_boot) raporlanır."
+    ],
+    "unchanged": [
+      "model ve tüm hiperparametreler",
+      "eğitim planı (train+val, 2.809 görüntü)",
+      "A9 bölmesi ve veri dosyalarının sha256'ları",
+      "çekimser kalma eşiği 0,57",
+      "OOD eşiği 0,30764320492744446",
+      "raporlanacak metrik listesi ve çıktılar",
+      "bootstrap ayarları (group_id, 1.000 tekrar, seed 42, %95, yüzdelik)"
+    ],
+    "code_hash_changes": {
+      "scripts/evaluate_holdout.py": {
+        "old": "1758a1ae8eb22aa9c74db4db17474047d2dc6732438687fb35df8a20de7a6ff1",
+        "new": "d4eb32f061199a174be7de679b241e6621306917155347133e0005c9ab4ddea8"
+      },
+      "src/zeytingoz/holdout.py": {
+        "old": "325176b64c488e13e6090d35d420583360c7f0fe3659156e18753c6e82d9341a",
+        "new": "666b09ff5f8a052fda171204ce048a3289dd08436bac82a8ac25307f1fe95054"
+      },
+      "src/zeytingoz/data.py": {
+        "old": "dca6afab0930a5e9b1e37dffe85889b3db3eae2a62ded2b140229b14514fb57c",
+        "new": "dff3680d3269a23dbd39156beb13f16cc806272e29342dab7c5928d203894c77"
+      }
+    }
+  }
 }
